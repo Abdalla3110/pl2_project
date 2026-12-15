@@ -614,7 +614,7 @@ public class HospitalService {
         if (currentUser == null || !currentUser.canCreateOrEditMedicalRecords()) {
             throw new SecurityException("Access Denied: Only doctors can create medical records.");
         }
-        if (findUserById(patientId).filter(u -> u instanceof Patient).isEmpty()) {
+        if (!findUserById(patientId).filter(u -> u instanceof Patient).isPresent()) {
             throw new NoSuchElementException("Patient not found.");
         }
         if (visitDate == null || symptoms == null || symptoms.trim().isEmpty() || diagnosis == null || diagnosis.trim().isEmpty()) {
@@ -725,10 +725,10 @@ public class HospitalService {
     }
 
     private void validatePatientAndDoctor(String patientId, String doctorId) {
-        if (findUserById(patientId).filter(u -> u instanceof Patient).isEmpty()) {
+        if (!findUserById(patientId).filter(u -> u instanceof Patient).isPresent()) {
             throw new NoSuchElementException("Selected patient is invalid.");
         }
-        if (findUserById(doctorId).filter(u -> u instanceof Doctor).isEmpty()) {
+        if (!findUserById(doctorId).filter(u -> u instanceof Doctor).isPresent()) {
             throw new NoSuchElementException("Selected doctor is invalid.");
         }
     }

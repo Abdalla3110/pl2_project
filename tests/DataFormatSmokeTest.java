@@ -21,17 +21,17 @@ public class DataFormatSmokeTest {
             Path p=Paths.get("data",file);
             if (Files.exists(p)) for(String line:Files.readAllLines(p)) {
                 check(!line.contains("|"), file+" still contains legacy pipe delimiter");
-                if (!line.isBlank()) check(line.contains(";"), file+" not semicolon delimited");
+                if (!line.trim().isEmpty()) check(line.contains(";"), file+" not semicolon delimited");
             }
         }
-        check(Files.readAllLines(Paths.get("data/users.txt")).stream().filter(x->!x.isBlank()).allMatch(x->x.split(";",-1).length==8), "users schema must have 8 columns");
-        check(Files.readAllLines(Paths.get("data/departments.txt")).stream().filter(x->!x.isBlank()).allMatch(x->x.split(";",-1).length==3), "department schema must have 3 columns");
-        check(Files.readAllLines(Paths.get("data/appointments.txt")).stream().filter(x->!x.isBlank()).allMatch(x->x.split(";",-1).length==6), "appointment schema must have 6 columns");
-        check(Files.readAllLines(Paths.get("data/medical_records.txt")).stream().filter(x->!x.isBlank()).allMatch(x->x.split(";",-1).length==6), "medical record schema must have 6 columns");
+        check(Files.readAllLines(Paths.get("data/users.txt")).stream().filter(x->!x.trim().isEmpty()).allMatch(x->x.split(";",-1).length==8), "users schema must have 8 columns");
+        check(Files.readAllLines(Paths.get("data/departments.txt")).stream().filter(x->!x.trim().isEmpty()).allMatch(x->x.split(";",-1).length==3), "department schema must have 3 columns");
+        check(Files.readAllLines(Paths.get("data/appointments.txt")).stream().filter(x->!x.trim().isEmpty()).allMatch(x->x.split(";",-1).length==6), "appointment schema must have 6 columns");
+        check(Files.readAllLines(Paths.get("data/medical_records.txt")).stream().filter(x->!x.trim().isEmpty()).allMatch(x->x.split(";",-1).length==6), "medical record schema must have 6 columns");
         check(Files.readAllLines(Paths.get("data/users.txt")).stream().noneMatch(x->x.toUpperCase().contains("EMPLOYEE")), "no EMPLOYEE row may be written");
         Path avail = Paths.get("data/availability.txt");
         check(Files.exists(avail), "availability.txt must exist");
-        check(Files.readAllLines(avail).stream().filter(x->!x.isBlank()).allMatch(x->x.split(";",-1).length==5), "availability schema must have 5 columns");
+        check(Files.readAllLines(avail).stream().filter(x->!x.trim().isEmpty()).allMatch(x->x.split(";",-1).length==5), "availability schema must have 5 columns");
         check(AppointmentStatus.valueOf("NO_SHOW") == AppointmentStatus.NO_SHOW, "NO_SHOW status must round-trip by name");
         System.out.println("PASS: Email persistence and official semicolon-delimited schemas.");
     }
