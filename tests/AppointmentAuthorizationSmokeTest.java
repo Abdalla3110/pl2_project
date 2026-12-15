@@ -101,7 +101,7 @@ public class AppointmentAuthorizationSmokeTest {
         service.updateAppointment(booked.getId(), "DOC-2", booked.getStartTime(),
                 AppointmentStatus.SCHEDULED, booked.getNotes());
         Appointment moved = service.getVisibleAppointments().stream()
-                .filter(a -> a.getId().equals(booked.getId())).findFirst().orElseThrow();
+                .filter(a -> a.getId().equals(booked.getId())).findFirst().orElseThrow(NoSuchElementException::new);
         check(moved.getDoctorId().equals("DOC-2"), "doctor change failed");
 
         // Patient can no longer close an appointment.

@@ -549,7 +549,10 @@ public class MainDashboardFrame extends JFrame {
             btnApptBook.setEnabled(false);
             return;
         }
-        for (AvailabilitySlot s : open) cmbApptTime.addItem(new SlotOption(s));
+        java.util.Set<LocalTime> seen = new java.util.HashSet<>();
+        for (AvailabilitySlot s : open) {
+            if (seen.add(s.getTime())) cmbApptTime.addItem(new SlotOption(s));
+        }
         if (cmbApptTime.getItemCount() > 0) cmbApptTime.setSelectedIndex(0);
     }
 

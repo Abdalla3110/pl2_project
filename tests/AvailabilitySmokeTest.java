@@ -148,7 +148,7 @@ public class AvailabilitySmokeTest {
         service.login("pat1", "1234");
         String apptId = service.getVisibleAppointments().stream()
                 .filter(a -> a.getStartTime().equals(slotTime)).findFirst()
-                .orElseThrow().getId();
+                .orElseThrow(NoSuchElementException::new).getId();
         service.deleteAppointment(apptId);
         check(service.getOpenSlots(slotDate, null).stream().anyMatch(s -> s.getId().equals(mine.getId())),
                 "slot did not reopen after appointment delete");

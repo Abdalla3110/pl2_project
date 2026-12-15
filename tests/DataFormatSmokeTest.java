@@ -13,7 +13,7 @@ public class DataFormatSmokeTest {
         s.logout();
         FileStorageManager fm = new FileStorageManager();
         List<User> users = fm.loadUsers();
-        User u = users.stream().filter(x -> x.getId().equals("PAT-EMAIL")).findFirst().orElseThrow();
+        User u = users.stream().filter(x -> x.getId().equals("PAT-EMAIL")).findFirst().orElseThrow(NoSuchElementException::new);
         check("patient@example.com".equals(u.getEmail()), "email round-trip");
         check(u instanceof Patient && ((Patient)u).getAge()==19 && "A+".equals(((Patient)u).getBloodType()), "optional patient details round-trip");
         check(!fm.loadAppointments().isEmpty() && fm.loadAppointments().get(0).getDurationMinutes()==30, "appointment details round-trip");

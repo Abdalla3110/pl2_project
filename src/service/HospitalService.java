@@ -44,19 +44,6 @@ public class HospitalService {
         users.add(new Patient("PAT-1", "pat1", "1234", "Kareem Adel", "01000000005", 28, "O+"));
         users.add(new Patient("PAT-2", "pat2", "1234", "Nourhan Khaled", "01000000006", 34, "A+"));
 
-        appointments.add(new Appointment(
-                "APT-1", "PAT-1", "DOC-1",
-                LocalDate.now().atTime(10, 0), 30,
-                AppointmentStatus.SCHEDULED, "Routine checkup"
-        ));
-
-        medicalRecords.add(new MedicalRecord(
-                "REC-1", "PAT-1", "DOC-1",
-                LocalDate.now().minusDays(5),
-                "Mild stomach pain and acidity",
-                "Gastritis"
-        ));
-
         // Seed slots for the remaining days of the current week so a fresh install is bookable.
         LocalTime[] seedTimes = {LocalTime.of(9, 0), LocalTime.of(11, 0), LocalTime.of(14, 0), LocalTime.of(16, 0)};
         for (LocalDate d = LocalDate.now(); isInsideCurrentWeek(d); d = d.plusDays(1)) {
@@ -68,6 +55,25 @@ public class HospitalService {
                 }
             }
         }
+
+        // The demo appointment sits on a published DOC-1 block when one exists.
+        LocalDateTime apptStart = availability.stream()
+                .filter(s -> s.getDoctorId().equals("DOC-1"))
+                .map(AvailabilitySlot::getStartDateTime)
+                .min(LocalDateTime::compareTo)
+                .orElse(LocalDate.now().atTime(10, 0));
+        appointments.add(new Appointment(
+                "APT-1", "PAT-1", "DOC-1",
+                apptStart, AvailabilitySlot.SLOT_MINUTES,
+                AppointmentStatus.SCHEDULED, "Routine checkup"
+        ));
+
+        medicalRecords.add(new MedicalRecord(
+                "REC-1", "PAT-1", "DOC-1",
+                LocalDate.now().minusDays(5),
+                "Mild stomach pain and acidity",
+                "Gastritis"
+        ));
 
         persistAll();
     }
