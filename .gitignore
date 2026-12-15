@@ -1,0 +1,7 @@
+out/
+build/
+dist/
+test-out/
+test-run/
+test-run-legacy/
+*.class

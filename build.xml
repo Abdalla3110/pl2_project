@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project name="Hospital_Management_System" default="default" basedir=".">
+    <description>Hospital Management System - Java Swing and OOP</description>
+    <import file="nbproject/build-impl.xml"/>
+</project>
