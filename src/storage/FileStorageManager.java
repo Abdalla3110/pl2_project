@@ -18,6 +18,7 @@ public class FileStorageManager {
     private static final Path RECORDS_FILE = Paths.get(DATA_DIR, "medical_records.txt");
     private static final Path USER_DETAILS_FILE = Paths.get(DATA_DIR, "user_details.txt");
     private static final Path APPOINTMENT_DETAILS_FILE = Paths.get(DATA_DIR, "appointment_details.txt");
+    private static final Path AVAILABILITY_FILE = Paths.get(DATA_DIR, "availability.txt");
 
     public FileStorageManager() {
         try { Files.createDirectories(Paths.get(DATA_DIR)); }
@@ -50,7 +51,6 @@ public class FileStorageManager {
                     case ADMIN: users.add(new Admin(id,username,password,name,phone,email)); break;
                     case DOCTOR: users.add(new Doctor(id,username,password,name,phone,email,dept,"General")); break;
                     case PATIENT: users.add(new Patient(id,username,password,name,phone,email,0,"Unknown")); break;
-                    case EMPLOYEE: users.add(new Employee(id,username,password,name,phone,email,"Staff")); break;
                     default: throw new IllegalArgumentException("Unknown role");
                 }
             } catch (RuntimeException ex) { System.err.println("Skipping invalid users.txt row: " + ex.getMessage()); }
@@ -63,7 +63,6 @@ public class FileStorageManager {
             try {
                 if(u instanceof Doctor) ((Doctor)u).setSpecialization(d[3]);
                 else if(u instanceof Patient) { ((Patient)u).setAge(Integer.parseInt(d[1])); ((Patient)u).setBloodType(d[2]); }
-                else if(u instanceof Employee) ((Employee)u).setJobTitle(d[4]);
             } catch(RuntimeException ex) { System.err.println("Ignoring invalid optional user details for " + u.getId()); }
         }
         if(migrated) saveUsers(users);
@@ -77,7 +76,6 @@ public class FileStorageManager {
             String age="", blood="", specialty="", job="";
             if(u instanceof Patient) { age=String.valueOf(((Patient)u).getAge()); blood=((Patient)u).getBloodType(); }
             if(u instanceof Doctor) specialty=((Doctor)u).getSpecialization();
-            if(u instanceof Employee) job=((Employee)u).getJobTitle();
             details.add(clean(u.getId())+";"+age+";"+clean(blood)+";"+clean(specialty)+";"+clean(job));
         }
         writeLines(USERS_FILE, rows); writeLines(USER_DETAILS_FILE, details);
@@ -128,6 +126,19 @@ public class FileStorageManager {
             details.add(clean(a.getId())+";"+a.getDurationMinutes()+";"+clean(a.getNotes()));
         }
         writeLines(APPOINTMENTS_FILE,rows); writeLines(APPOINTMENT_DETAILS_FILE,details);
+    }
+
+    public List<AvailabilitySlot> loadAvailability() {
+        List<AvailabilitySlot> out=new ArrayList<>();
+        for(String line:readLines(AVAILABILITY_FILE)) try {
+            String[] p=fields(line);
+            if(p.length<5) throw new IllegalArgumentException("Expected 5 availability columns");
+            out.add(new AvailabilitySlot(p[0],p[1],LocalDate.parse(p[2]),LocalTime.parse(p[3]),Integer.parseInt(p[4])));
+        } catch(RuntimeException ex) { System.err.println("Skipping invalid availability.txt row: " + ex.getMessage()); }
+        return out;
+    }
+    public void saveAvailability(List<AvailabilitySlot> slots) {
+        List<String> rows=new ArrayList<>(); for(AvailabilitySlot s:slots) rows.add(s.toFileLine()); writeLines(AVAILABILITY_FILE,rows);
     }
 
     public List<MedicalRecord> loadMedicalRecords() {

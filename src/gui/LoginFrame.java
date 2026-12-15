@@ -38,7 +38,7 @@ public class LoginFrame extends JFrame {
         txtPassword = new JPasswordField();
         txtPassword.setBounds(145, 118, 235, 26);
         getContentPane().add(txtPassword);
-        JLabel lblDemo = new JLabel("Demo: admin / emp / dr.ali / dr.mona / pat1 / pat2 (password 1234)");
+        JLabel lblDemo = new JLabel("Demo: admin / dr.ali / dr.mona / pat1 / pat2 (password 1234)");
         lblDemo.setFont(new Font("SansSerif", Font.PLAIN, 10));
         lblDemo.setBounds(20, 158, 410, 22);
         getContentPane().add(lblDemo);

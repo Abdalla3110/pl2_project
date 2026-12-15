@@ -3,8 +3,10 @@ package service;
 import model.*;
 import storage.FileStorageManager;
 
+import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -14,6 +16,7 @@ public class HospitalService {
     private final List<Department> departments;
     private final List<Appointment> appointments;
     private final List<MedicalRecord> medicalRecords;
+    private final List<AvailabilitySlot> availability;
     private User currentUser;
 
     public HospitalService() {
@@ -22,6 +25,7 @@ public class HospitalService {
         this.departments = new ArrayList<>(storage.loadDepartments());
         this.appointments = new ArrayList<>(storage.loadAppointments());
         this.medicalRecords = new ArrayList<>(storage.loadMedicalRecords());
+        this.availability = new ArrayList<>(storage.loadAvailability());
 
         if (users.isEmpty()) {
             seedInitialData();
@@ -35,7 +39,6 @@ public class HospitalService {
         departments.add(d2);
 
         users.add(new Admin("USR-1", "admin", "1234", "Ahmed Mahmoud", "01000000001"));
-        users.add(new Employee("USR-2", "emp", "1234", "Sara Hassan", "01000000002", "Receptionist"));
         users.add(new Doctor("DOC-1", "dr.ali", "1234", "Ali Ibrahim", "01000000003", "DEP-1", "Internal Medicine"));
         users.add(new Doctor("DOC-2", "dr.mona", "1234", "Mona Samir", "01000000004", "DEP-2", "Cardiology"));
         users.add(new Patient("PAT-1", "pat1", "1234", "Kareem Adel", "01000000005", 28, "O+"));
@@ -54,6 +57,18 @@ public class HospitalService {
                 "Gastritis"
         ));
 
+        // Seed a few bookable slots inside the current week so a fresh install works.
+        int slotNum = 1;
+        for (int dayOffset = 0; dayOffset < 3; dayOffset++) {
+            LocalDate date = LocalDate.now().plusDays(dayOffset);
+            if (!isInsideCurrentWeek(date)) continue;
+            for (String doctorId : new String[]{"DOC-1", "DOC-2"}) {
+                for (LocalTime time : new LocalTime[]{LocalTime.of(10, 0), LocalTime.of(11, 0)}) {
+                    availability.add(new AvailabilitySlot("SLOT-" + (slotNum++), doctorId, date, time, 30));
+                }
+            }
+        }
+
         persistAll();
     }
 
@@ -62,6 +77,7 @@ public class HospitalService {
         storage.saveDepartments(departments);
         storage.saveAppointments(appointments);
         storage.saveMedicalRecords(medicalRecords);
+        storage.saveAvailability(availability);
     }
 
     // --- User Module ---
@@ -139,6 +155,13 @@ public class HospitalService {
                 throw new IllegalArgumentException("Username is already taken.");
             }
         }
+        if (newUser instanceof Doctor) {
+            String deptId = ((Doctor) newUser).getDepartmentId();
+            if (deptId != null && !deptId.trim().isEmpty()
+                    && departments.stream().noneMatch(d -> d.getId().equals(deptId.trim()))) {
+                throw new NoSuchElementException("Selected department does not exist.");
+            }
+        }
         users.add(newUser);
         storage.saveUsers(users);
     }
@@ -175,9 +198,6 @@ public class HospitalService {
             Patient p = (Patient) target;
             if (extra1 != null && !extra1.trim().isEmpty()) p.setAge(Integer.parseInt(extra1.trim()));
             if (extra2 != null && !extra2.trim().isEmpty()) p.setBloodType(extra2.trim());
-        } else if (target instanceof Employee) {
-            Employee e = (Employee) target;
-            if (extra1 != null && !extra1.trim().isEmpty()) e.setJobTitle(extra1.trim());
         }
 
         storage.saveUsers(users);
@@ -262,28 +282,48 @@ public class HospitalService {
     // --- Appointment Management Module ---
     public List<Appointment> getVisibleAppointments() {
         if (currentUser == null) return Collections.emptyList();
-        if (currentUser.getRole() == Role.DOCTOR) {
-            return appointments.stream()
-                    .filter(a -> a.getDoctorId().equals(currentUser.getId()))
-                    .collect(Collectors.toList());
-        }
         if (currentUser.getRole() == Role.PATIENT) {
             return appointments.stream()
                     .filter(a -> a.getPatientId().equals(currentUser.getId()))
                     .collect(Collectors.toList());
         }
-        return Collections.unmodifiableList(appointments);
+        if (currentUser.getRole() == Role.DOCTOR) {
+            return appointments.stream()
+                    .filter(a -> a.getDoctorId().equals(currentUser.getId()))
+                    .collect(Collectors.toList());
+        }
+        if (currentUser.getRole() == Role.ADMIN) {
+            return Collections.unmodifiableList(appointments);
+        }
+        return Collections.emptyList();
     }
 
-    public void bookAppointment(String patientId, String doctorId, LocalDateTime startTime, int durationMinutes, String notes) {
-        if (currentUser == null || !currentUser.canManageAppointments()) {
-            throw new SecurityException("Access Denied: You are not authorized to book appointments.");
+    public void bookAppointment(String patientId, String doctorId, LocalDateTime startTime, String notes) {
+        if (currentUser == null || currentUser.getRole() != Role.PATIENT) {
+            throw new SecurityException("Only a patient can book an appointment.");
         }
-        if (currentUser.getRole() == Role.PATIENT && !currentUser.getId().equals(patientId)) {
+        if (!currentUser.getId().equals(patientId)) {
             throw new SecurityException("Patients can only book appointments for themselves.");
         }
         validatePatientAndDoctor(patientId, doctorId);
-        if (durationMinutes <= 0) throw new IllegalArgumentException("Duration must be greater than zero.");
+        if (startTime == null) {
+            throw new IllegalArgumentException("Appointment date and time are required.");
+        }
+        if (!startTime.isAfter(LocalDateTime.now())) {
+            throw new IllegalArgumentException("Appointment time must be in the future.");
+        }
+        if (!isInsideCurrentWeek(startTime.toLocalDate())) {
+            throw new IllegalStateException("Appointments can only be booked inside the current week.");
+        }
+        AvailabilitySlot slot = findPublishedSlot(doctorId, startTime.toLocalDate(), startTime.toLocalTime())
+                .orElseThrow(() -> new IllegalStateException("This doctor has not published that time slot."));
+        if (!isInsideCurrentWeek(slot.getDate())) {
+            throw new IllegalStateException("Appointments can only be booked inside the current week.");
+        }
+        if (isSlotOccupied(slot, null)) {
+            throw new IllegalStateException("That slot has just been taken. Choose another time.");
+        }
+        int durationMinutes = slot.getDurationMinutes();
 
         for (Appointment existing : appointments) {
             if (existing.getStatus() != AppointmentStatus.CANCELED
@@ -292,50 +332,71 @@ public class HospitalService {
                 throw new IllegalArgumentException("Booking conflict: The doctor already has an overlapping appointment.");
             }
         }
+        for (Appointment existing : appointments) {
+            if (existing.getStatus() != AppointmentStatus.CANCELED
+                    && existing.getPatientId().equals(patientId)
+                    && existing.overlapsWith(startTime, durationMinutes)) {
+                throw new IllegalArgumentException("Booking conflict: The patient already has an overlapping appointment.");
+            }
+        }
 
-        String id = "APT-" + (appointments.size() + 1) + "-" + (System.currentTimeMillis() % 1000);
-        appointments.add(new Appointment(id, patientId, doctorId, startTime, durationMinutes, AppointmentStatus.SCHEDULED, notes));
+        appointments.add(new Appointment(nextAppointmentId(), patientId, doctorId,
+                startTime, durationMinutes, AppointmentStatus.SCHEDULED, notes));
         storage.saveAppointments(appointments);
     }
 
     public void updateAppointment(String appointmentId, String doctorId, LocalDateTime newStartTime,
-                                  int durationMinutes, AppointmentStatus newStatus, String notes) {
-        if (currentUser == null || !currentUser.canManageAppointments()) {
-            throw new SecurityException("Access Denied: You are not authorized to update appointments.");
+                                  AppointmentStatus newStatus, String notes) {
+        if (currentUser == null || currentUser.getRole() != Role.PATIENT) {
+            throw new SecurityException("Only a patient can change an appointment.");
         }
         Appointment target = appointments.stream()
                 .filter(a -> a.getId().equals(appointmentId))
                 .findFirst()
                 .orElseThrow(() -> new NoSuchElementException("Appointment not found."));
-
-        if (currentUser.getRole() == Role.DOCTOR && !target.getDoctorId().equals(currentUser.getId())) {
-            throw new SecurityException("Doctors can only update their own appointments.");
+        if (!target.getPatientId().equals(currentUser.getId())) {
+            throw new SecurityException("Patients can only update their own appointments.");
         }
-        if (currentUser.getRole() == Role.DOCTOR && !target.getDoctorId().equals(doctorId)) {
-            throw new SecurityException("Doctors cannot reassign appointments to another doctor.");
+        if (target.getStatus() != AppointmentStatus.SCHEDULED) {
+            throw new IllegalStateException("A completed or cancelled appointment cannot be changed.");
         }
-        if (currentUser.getRole() == Role.PATIENT) {
-            if (!target.getPatientId().equals(currentUser.getId())) {
-                throw new SecurityException("Patients can only update their own appointments.");
-            }
-            if (newStatus != AppointmentStatus.SCHEDULED && newStatus != AppointmentStatus.CANCELED) {
-                throw new SecurityException("Patients may only keep an appointment scheduled or cancel it.");
-            }
-            if (!target.getDoctorId().equals(doctorId)) {
-                throw new SecurityException("Patients cannot change the doctor assigned to an appointment.");
-            }
+        if (newStartTime == null || newStatus == null) {
+            throw new IllegalArgumentException("Appointment date, time and status are required.");
         }
-
         validatePatientAndDoctor(target.getPatientId(), doctorId);
-        if (durationMinutes <= 0) throw new IllegalArgumentException("Duration must be greater than zero.");
-        if (newStartTime == null || newStatus == null) throw new IllegalArgumentException("Appointment date, time and status are required.");
+
+        int durationMinutes = target.getDurationMinutes();
         if (newStatus != AppointmentStatus.CANCELED) {
+            if (!newStartTime.isAfter(LocalDateTime.now())) {
+                throw new IllegalArgumentException("Appointment time must be in the future.");
+            }
+            if (!isInsideCurrentWeek(newStartTime.toLocalDate())) {
+                throw new IllegalStateException("Appointments can only be booked inside the current week.");
+            }
+            AvailabilitySlot slot = findPublishedSlot(doctorId, newStartTime.toLocalDate(), newStartTime.toLocalTime())
+                    .orElseThrow(() -> new IllegalStateException("This doctor has not published that time slot."));
+            if (!isInsideCurrentWeek(slot.getDate())) {
+                throw new IllegalStateException("Appointments can only be booked inside the current week.");
+            }
+            if (isSlotOccupied(slot, appointmentId)) {
+                throw new IllegalStateException("That slot has just been taken. Choose another time.");
+            }
+            durationMinutes = slot.getDurationMinutes();
+
             for (Appointment existing : appointments) {
                 if (!existing.getId().equals(appointmentId)
                         && existing.getStatus() != AppointmentStatus.CANCELED
                         && existing.getDoctorId().equals(doctorId)
                         && existing.overlapsWith(newStartTime, durationMinutes)) {
                     throw new IllegalArgumentException("Update conflict: The doctor has another appointment at this time.");
+                }
+            }
+            for (Appointment existing : appointments) {
+                if (!existing.getId().equals(appointmentId)
+                        && existing.getStatus() != AppointmentStatus.CANCELED
+                        && existing.getPatientId().equals(target.getPatientId())
+                        && existing.overlapsWith(newStartTime, durationMinutes)) {
+                    throw new IllegalArgumentException("Update conflict: The patient has another appointment at this time.");
                 }
             }
         }
@@ -349,12 +410,116 @@ public class HospitalService {
     }
 
     public void cancelAppointment(String appointmentId) {
+        if (currentUser == null || currentUser.getRole() != Role.PATIENT) {
+            throw new SecurityException("Only a patient can manage appointments.");
+        }
         Appointment target = appointments.stream()
                 .filter(a -> a.getId().equals(appointmentId))
                 .findFirst()
                 .orElseThrow(() -> new NoSuchElementException("Appointment not found."));
-        updateAppointment(appointmentId, target.getDoctorId(), target.getStartTime(),
-                target.getDurationMinutes(), AppointmentStatus.CANCELED, target.getNotes());
+        if (!target.getPatientId().equals(currentUser.getId())) {
+            throw new SecurityException("Patients can only cancel their own appointments.");
+        }
+        if (target.getStatus() != AppointmentStatus.SCHEDULED) {
+            throw new IllegalStateException("Only a scheduled appointment can be cancelled.");
+        }
+        target.setStatus(AppointmentStatus.CANCELED);
+        storage.saveAppointments(appointments);
+    }
+
+    public void deleteAppointment(String appointmentId) {
+        if (currentUser == null || currentUser.getRole() != Role.PATIENT) {
+            throw new SecurityException("Only a patient can manage appointments.");
+        }
+        Appointment target = appointments.stream()
+                .filter(a -> a.getId().equals(appointmentId))
+                .findFirst()
+                .orElseThrow(() -> new NoSuchElementException("Appointment not found."));
+        if (!target.getPatientId().equals(currentUser.getId())) {
+            throw new SecurityException("Patients can only delete their own appointments.");
+        }
+        appointments.remove(target);
+        storage.saveAppointments(appointments);
+    }
+
+    // --- Doctor Availability Module (the only write a doctor has) ---
+    public void addAvailabilitySlot(LocalDate date, LocalTime time, int durationMinutes) {
+        if (currentUser == null || currentUser.getRole() != Role.DOCTOR) {
+            throw new SecurityException("Only the doctor can manage his own availability.");
+        }
+        if (date == null || time == null) {
+            throw new IllegalArgumentException("Slot date and time are required.");
+        }
+        if (!isInsideCurrentWeek(date)) {
+            throw new IllegalArgumentException("Slots can only be published for the current week.");
+        }
+        if (!LocalDateTime.of(date, time).isAfter(LocalDateTime.now())) {
+            throw new IllegalArgumentException("Slot time must be in the future.");
+        }
+        if (durationMinutes <= 0) {
+            throw new IllegalArgumentException("Duration must be greater than zero.");
+        }
+        for (AvailabilitySlot s : availability) {
+            if (s.getDoctorId().equals(currentUser.getId())
+                    && s.getDate().equals(date) && s.getTime().equals(time)) {
+                throw new IllegalArgumentException("You have already published that slot.");
+            }
+        }
+        availability.add(new AvailabilitySlot(nextSlotId(), currentUser.getId(), date, time, durationMinutes));
+        storage.saveAvailability(availability);
+    }
+
+    public void removeAvailabilitySlot(String slotId) {
+        if (currentUser == null || currentUser.getRole() != Role.DOCTOR) {
+            throw new SecurityException("Only the doctor can manage his own availability.");
+        }
+        AvailabilitySlot target = availability.stream()
+                .filter(s -> s.getId().equals(slotId))
+                .findFirst()
+                .orElseThrow(() -> new NoSuchElementException("Availability slot not found."));
+        if (!target.getDoctorId().equals(currentUser.getId())) {
+            throw new SecurityException("You can only remove your own slots.");
+        }
+        if (isSlotOccupied(target, null)) {
+            throw new IllegalStateException("This slot has a booked appointment. Cancel or delete the appointment first.");
+        }
+        availability.remove(target);
+        storage.saveAvailability(availability);
+    }
+
+    public List<AvailabilitySlot> getMyAvailability() {
+        if (currentUser == null || currentUser.getRole() != Role.DOCTOR) {
+            throw new SecurityException("Only the doctor can manage his own availability.");
+        }
+        return availability.stream()
+                .filter(s -> s.getDoctorId().equals(currentUser.getId()))
+                .sorted(Comparator.comparing(AvailabilitySlot::getDate).thenComparing(AvailabilitySlot::getTime))
+                .collect(Collectors.toList());
+    }
+
+    public List<AvailabilitySlot> getOpenSlots(LocalDate date, String excludeAppointmentId) {
+        if (date == null) return Collections.emptyList();
+        return availability.stream()
+                .filter(s -> s.getDate().equals(date))
+                .filter(s -> !isSlotOccupied(s, excludeAppointmentId))
+                .sorted(Comparator.comparing(AvailabilitySlot::getTime))
+                .collect(Collectors.toList());
+    }
+
+    public List<Doctor> getAvailableDoctors(LocalDate date, LocalTime time, String excludeAppointmentId) {
+        if (date == null || time == null) return Collections.emptyList();
+        Set<String> doctorIds = new LinkedHashSet<>();
+        for (AvailabilitySlot s : availability) {
+            if (s.getDate().equals(date) && s.getTime().equals(time) && !isSlotOccupied(s, excludeAppointmentId)) {
+                doctorIds.add(s.getDoctorId());
+            }
+        }
+        List<Doctor> result = new ArrayList<>();
+        for (String id : doctorIds) {
+            findUserById(id).filter(u -> u instanceof Doctor).ifPresent(u -> result.add((Doctor) u));
+        }
+        result.sort(Comparator.comparing(User::getFullName));
+        return result;
     }
 
     // --- Medical Record Module ---
@@ -409,12 +574,25 @@ public class HospitalService {
     }
 
     // --- Reporting Module ---
-    public List<Appointment> generateAppointmentReport(LocalDate dateFilter, String doctorIdFilter, AppointmentStatus statusFilter) {
+    public List<Appointment> generateAppointmentReport(LocalDate from, LocalDate to, String doctorIdFilter, AppointmentStatus statusFilter) {
         requireAdmin();
         return appointments.stream()
-                .filter(a -> dateFilter == null || a.getStartTime().toLocalDate().equals(dateFilter))
+                .filter(a -> from == null || !a.getStartTime().toLocalDate().isBefore(from))
+                .filter(a -> to == null || !a.getStartTime().toLocalDate().isAfter(to))
                 .filter(a -> doctorIdFilter == null || doctorIdFilter.isEmpty() || a.getDoctorId().equals(doctorIdFilter))
                 .filter(a -> statusFilter == null || a.getStatus() == statusFilter)
+                .collect(Collectors.toList());
+    }
+
+    public List<Appointment> generateDoctorOwnReport(LocalDate from, LocalDate to) {
+        if (currentUser == null || currentUser.getRole() != Role.DOCTOR) {
+            throw new SecurityException("Only a doctor can generate this report.");
+        }
+        return appointments.stream()
+                .filter(a -> a.getDoctorId().equals(currentUser.getId()))
+                .filter(a -> from == null || !a.getStartTime().toLocalDate().isBefore(from))
+                .filter(a -> to == null || !a.getStartTime().toLocalDate().isAfter(to))
+                .sorted(Comparator.comparing(Appointment::getStartTime))
                 .collect(Collectors.toList());
     }
 
@@ -478,5 +656,56 @@ public class HospitalService {
         if (findUserById(doctorId).filter(u -> u instanceof Doctor).isEmpty()) {
             throw new NoSuchElementException("Selected doctor is invalid.");
         }
+    }
+
+    // The current week is the Monday-to-Sunday week that contains today.
+    private boolean isInsideCurrentWeek(LocalDate date) {
+        LocalDate today = LocalDate.now();
+        LocalDate weekStart = today.with(DayOfWeek.MONDAY);
+        LocalDate weekEnd = weekStart.plusDays(6);
+        return !date.isBefore(weekStart) && !date.isAfter(weekEnd);
+    }
+
+    private Optional<AvailabilitySlot> findPublishedSlot(String doctorId, LocalDate date, LocalTime time) {
+        return availability.stream()
+                .filter(s -> s.getDoctorId().equals(doctorId)
+                        && s.getDate().equals(date)
+                        && s.getTime().equals(time))
+                .findFirst();
+    }
+
+    // A slot is occupied when a non-cancelled appointment overlaps it for the same doctor.
+    private boolean isSlotOccupied(AvailabilitySlot slot, String excludeAppointmentId) {
+        for (Appointment a : appointments) {
+            if (a.getStatus() == AppointmentStatus.CANCELED) continue;
+            if (excludeAppointmentId != null && a.getId().equals(excludeAppointmentId)) continue;
+            if (a.getDoctorId().equals(slot.getDoctorId())
+                    && a.overlapsWith(slot.getStartDateTime(), slot.getDurationMinutes())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private String nextAppointmentId() {
+        int max = 0;
+        for (Appointment a : appointments) {
+            String[] parts = a.getId().split("-");
+            if (parts.length >= 2) {
+                try { max = Math.max(max, Integer.parseInt(parts[1])); } catch (NumberFormatException ignored) {}
+            }
+        }
+        return "APT-" + (max + 1);
+    }
+
+    private String nextSlotId() {
+        int max = 0;
+        for (AvailabilitySlot s : availability) {
+            String[] parts = s.getId().split("-");
+            if (parts.length >= 2) {
+                try { max = Math.max(max, Integer.parseInt(parts[1])); } catch (NumberFormatException ignored) {}
+            }
+        }
+        return "SLOT-" + (max + 1);
     }
 }

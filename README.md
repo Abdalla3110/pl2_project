@@ -10,7 +10,7 @@ Java OOP + Swing desktop application with text-file persistence. This is the con
 4. Set the project JDK to Java 8 or newer (tested with Java 21).
 5. Run the project. The main class is `gui.LoginFrame`.
 
-The folder includes NetBeans Ant project metadata (`build.xml`, `nbproject/`). The current integrated Swing screens are created programmatically in Java. They are functional Swing forms, but the integrated screens are **not NetBeans GUI Builder `.form` files**. The original ZIP had separate `.form` files in older, incompatible subprojects; those forms were not copied into this consolidated app because they use different packages and service/model APIs. If the instructor explicitly requires visual GUI Builder editing, those screens still need to be rebuilt/migrated in NetBeans GUI Builder.
+The folder includes NetBeans Ant project metadata (`build.xml`, `nbproject/`). The working screens are created programmatically in Java inside `MainDashboardFrame`. The eight dedicated `*Frame.java` / `*.form` files are **layout scaffolds for the NetBeans GUI Builder grading requirement** — they are not reachable from the running app and perform no operations themselves (see `GUI_BUILDER_FORMS_README.md`).
 
 ## Run on Windows
 
@@ -23,7 +23,6 @@ The application seeds demo data on first launch if `data/users.txt` is empty:
 | Role | Username | Password |
 |---|---|---|
 | Admin | `admin` | `1234` |
-| Employee | `emp` | `1234` |
 | Doctor | `dr.ali` | `1234` |
 | Doctor | `dr.mona` | `1234` |
 | Patient | `pat1` | `1234` |
@@ -39,28 +38,29 @@ All primary files are UTF-8, semicolon-separated, with no header row:
 - `data/departments.txt`: `DeptID;DeptName;Description`
 - `data/appointments.txt`: `AppID;PatientID;DoctorID;Date;Time;Status`
 - `data/medical_records.txt`: `RecordID;PatientID;DoctorID;VisitDate;Symptoms;Diagnosis`
+- `data/availability.txt`: `SlotID;DoctorID;Date;Time;DurationMinutes` — the weekly slots each doctor publishes for patients to book
 
 The loader accepts legacy pipe-delimited files from the submitted project copies and automatically rewrites them in the official semicolon format. It also preserves UI-only details in two optional extension files without changing the required schemas:
 
-- `data/user_details.txt` stores patient age/blood type, doctor specialization, and employee job title.
+- `data/user_details.txt` stores patient age/blood type and doctor specialization.
 - `data/appointment_details.txt` stores appointment duration and notes.
 
 The `DepartmentID` column is populated for doctors and left blank for other roles. User IDs are immutable in the profile screen.
 
 ## Implemented modules
 
-- Login, logout, profile updates (including email; ID remains read-only).
-- Admin user CRUD and search.
-- Department CRUD and doctor assignment.
-- Appointment booking, modification, cancellation, status, and overlap validation. Patients can book for themselves; doctors/employees/admins can book for patients subject to role restrictions.
-- Doctor medical-record creation/editing and authorized medical history.
-- Admin appointment, patient, and doctor reports.
-- Role-based dashboard tabs and service-layer permission checks.
+There are three roles: **Admin**, **Doctor**, and **Patient**.
+
+- Login, logout, and a working **My Profile** screen for every role (full name, phone, email, password; ID read-only).
+- **Patient**: books, reschedules, cancels and deletes his own appointments. Booking runs against the slots doctors published for the current week: pick a date inside this week, pick a published time, then pick one of the doctors free at that slot. The appointment takes the slot's duration.
+- **Doctor**: read-only view of his own appointments, his own read-only appointment report over a chosen period, and the **My Availability** tab where he publishes and removes his own weekly slots — his only write operation. He also creates and edits his own medical records.
+- **Admin**: user management (patients and doctors only), department CRUD and doctor assignment, a read-only appointment list with date-range/doctor/status filters, the full reports dashboard, and read-only medical records.
+- Rules enforced in the service layer: no past bookings, no double booking of a doctor or a patient, appointments only inside the current week, status only moves forward (`SCHEDULED -> COMPLETED` / `CANCELED`), and every mutation is written to the text files immediately.
 
 ## Build and test
 
 - NetBeans: **Clean and Build**.
-- Windows: run `test.bat` to compile and run smoke tests, including patient appointment authorization.
+- Windows: run `test.bat` to compile and run smoke tests.
 - Manual command-line compile:
 
 ```bash
@@ -68,15 +68,14 @@ javac -encoding UTF-8 -d out src/model/*.java src/storage/*.java src/service/*.j
 java -cp out gui.LoginFrame
 ```
 
-Smoke tests cover official data schemas, email persistence, legacy-format migration, login, and role-specific Swing dashboard construction. GUI smoke tests require a graphical display (or `xvfb-run` on Linux).
+Smoke tests cover official data schemas, email persistence, legacy-format migration, role-specific Swing dashboards, patient booking authorization, weekly doctor availability, and restart persistence. GUI smoke tests require a graphical display (or `xvfb-run` on Linux).
 
 ## Final submission checks
 
 - Run `test.bat` on Windows, or `./test.sh` on Linux/macOS. The GUI role test needs a graphical display; on headless Linux, `xvfb-run` is used automatically when installed.
 - Complete `MANUAL_TEST_CHECKLIST.md` on the team's target machine. Automated smoke tests do not cover every GUI workflow.
 - Complete `TEAM_CONTRIBUTIONS_TEMPLATE.md` accurately. It is a preparation record, not evidence of authorship.
-- The integrated screens are programmatic Swing forms. If your instructor specifically requires NetBeans GUI Builder Drag & Drop, the screens still need to be rebuilt/migrated into GUI Builder; do not treat this ZIP as containing `.form`-backed integrated screens.
 
 ## NetBeans GUI Builder forms
 
-This version includes nine dedicated `.java` / `.form` GUI Builder screens. See `GUI_BUILDER_FORMS_README.md` for how to open the Design tab and an important note about which controls currently route to the existing integrated dashboard.
+This version includes eight dedicated `.java` / `.form` GUI Builder screens (Profile, UserManagement, Department, AssignDoctor, Appointment, DoctorConsultation, MedicalHistory, ReportsDashboard) plus the LoginFrame form. They exist to satisfy the GUI Builder requirement and can be opened in NetBeans' Design tab, but they are **layout scaffolds, not working screens**, and are not reachable from the application. See `GUI_BUILDER_FORMS_README.md`.

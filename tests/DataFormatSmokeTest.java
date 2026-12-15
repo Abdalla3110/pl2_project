@@ -28,6 +28,10 @@ public class DataFormatSmokeTest {
         check(Files.readAllLines(Paths.get("data/departments.txt")).stream().filter(x->!x.isBlank()).allMatch(x->x.split(";",-1).length==3), "department schema must have 3 columns");
         check(Files.readAllLines(Paths.get("data/appointments.txt")).stream().filter(x->!x.isBlank()).allMatch(x->x.split(";",-1).length==6), "appointment schema must have 6 columns");
         check(Files.readAllLines(Paths.get("data/medical_records.txt")).stream().filter(x->!x.isBlank()).allMatch(x->x.split(";",-1).length==6), "medical record schema must have 6 columns");
+        check(Files.readAllLines(Paths.get("data/users.txt")).stream().noneMatch(x->x.toUpperCase().contains("EMPLOYEE")), "no EMPLOYEE row may be written");
+        Path avail = Paths.get("data/availability.txt");
+        check(Files.exists(avail), "availability.txt must exist");
+        check(Files.readAllLines(avail).stream().filter(x->!x.isBlank()).allMatch(x->x.split(";",-1).length==5), "availability schema must have 5 columns");
         System.out.println("PASS: Email persistence and official semicolon-delimited schemas.");
     }
 }

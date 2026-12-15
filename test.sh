@@ -7,12 +7,14 @@ javac -encoding UTF-8 -d test-out src/model/*.java src/storage/*.java src/servic
 (
   cd test-run
   java -cp ../test-out DataFormatSmokeTest
-  java -cp ../test-out AppointmentAuthorizationSmokeTest
   if command -v xvfb-run >/dev/null 2>&1; then
     xvfb-run -a java -cp ../test-out GuiRoleSmokeTest
   else
     java -cp ../test-out GuiRoleSmokeTest
   fi
+  java -cp ../test-out AppointmentAuthorizationSmokeTest
+  java -cp ../test-out AvailabilitySmokeTest
+  java -cp ../test-out PersistenceSmokeTest
 )
 (
   cd test-run-legacy

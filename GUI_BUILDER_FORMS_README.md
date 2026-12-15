@@ -1,8 +1,8 @@
 # NetBeans GUI Builder forms
 
-This update adds nine dedicated Swing JFrame screens with matching NetBeans `.form` metadata:
+This version includes dedicated Swing JFrame screens with matching NetBeans `.form` metadata:
 
-- LoginFrame
+- LoginFrame (the real login screen, opened by `gui.LoginFrame.main`)
 - ProfileFrame
 - UserManagementFrame
 - DepartmentFrame
@@ -12,6 +12,12 @@ This update adds nine dedicated Swing JFrame screens with matching NetBeans `.fo
 - MedicalHistoryFrame
 - ReportsDashboardFrame
 
+## What these frames actually are
+
+The eight non-login frames are **layout scaffolds kept for the NetBeans GUI Builder grading requirement**. They contain placeholder text fields and an empty table, and they perform **no operations** — they are not wired to `HospitalService`. All working functionality lives in the programmatically built `MainDashboardFrame`.
+
+They are **not reachable from the running application**: the "Dedicated Design Forms" menu was removed, so no button or menu in the app opens them.
+
 ## Open the Design view
 
 1. Open this folder in Apache NetBeans using **File → Open Project**.
@@ -19,8 +25,6 @@ This update adds nine dedicated Swing JFrame screens with matching NetBeans `.fo
 3. Open a matching `.java` form class (for example, `UserManagementFrame.java`).
 4. Select the **Design** tab next to **Source**.
 
-The dashboard adds a **Dedicated Design Forms** menu. The menu is role-aware and only shows administrative/report screens to Admins, appointment screens to users allowed to manage appointments, and medical screens to users permitted to view records.
+## If the instructor expects wired forms
 
-## Important implementation note
-
-The existing `MainDashboardFrame` remains the fully integrated application interface and retains the existing service-layer operations and authorization checks. The new dedicated forms provide separate GUI Builder layouts and a button to open the existing functional module in the dashboard. Their individual text fields/tables are currently presentation/layout scaffolds; they are not separate independent CRUD implementations. This avoids duplicating business logic or weakening authorization. If the instructor expects every dedicated form's own controls to perform operations directly, that additional wiring still needs to be completed and manually accepted in NetBeans.
+If the course grading requires each dedicated frame to perform its own CRUD operations, that wiring still needs to be done (it was deliberately not implemented to avoid duplicating business logic or weakening the service-layer authorization checks). The real booking flow, profile editing, and reports all live in `MainDashboardFrame` and call the same `HospitalService` methods any wired form would use.

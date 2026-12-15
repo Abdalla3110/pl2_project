@@ -7,7 +7,7 @@ Complete this truthfully with the six team members. Do not claim authorship or w
 | 1 | Login, profile, file handling | | | Login/logout, profile update, explain file read/write | |
 | 2 | Admin user management | | | Add/edit/search users; explain UserFactory/model/service flow if used | |
 | 3 | Departments and doctor assignment | | | CRUD departments and assign a doctor | |
-| 4 | Appointment management | | | Book/update/cancel and demonstrate overlap prevention | |
+| 4 | Appointment management | | | Book/update/cancel/delete own appointments against published doctor slots; demonstrate overlap and slot rules | |
 | 5 | Medical records | | | Create/update a record and show authorized medical history | |
 | 6 | Reports/statistics | | | Generate appointment, patient, and doctor reports | |
 

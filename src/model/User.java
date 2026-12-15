@@ -75,8 +75,16 @@ public abstract class User {
         return role == Role.ADMIN;
     }
 
-    public boolean canManageAppointments() {
-        return role == Role.ADMIN || role == Role.EMPLOYEE || role == Role.DOCTOR || role == Role.PATIENT;
+    public boolean isAdmin() {
+        return role == Role.ADMIN;
+    }
+
+    public boolean isDoctor() {
+        return role == Role.DOCTOR;
+    }
+
+    public boolean isPatient() {
+        return role == Role.PATIENT;
     }
 
     public boolean canCreateOrEditMedicalRecords() {
