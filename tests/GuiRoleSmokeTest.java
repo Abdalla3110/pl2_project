@@ -49,6 +49,8 @@ public class GuiRoleSmokeTest {
                     check(findButton(dashboard[0].getContentPane(),"Cancel Selected")==null,"Doctor sees Cancel button");
                     check(findButton(dashboard[0].getContentPane(),"Delete Selected")==null,"Doctor sees Delete button");
                     check(findButton(dashboard[0].getContentPane(),"Generate")!=null,"Doctor report Generate button missing");
+                    check(findButton(dashboard[0].getContentPane(),"Mark Completed")!=null,"Doctor Mark Completed missing");
+                    check(findButton(dashboard[0].getContentPane(),"Mark No-show")!=null,"Doctor Mark No-show missing");
                 }
                 if(account[1].equals("PATIENT")) {
                     check(names.contains("Medical Records") && !names.contains("Reports") && !names.contains("Administration (Users & Departments)") && !names.contains("My Availability"),"Patient tabs incorrect");
@@ -56,6 +58,8 @@ public class GuiRoleSmokeTest {
                     check(doctorCombo != null, "Patient doctor combo missing");
                     check(doctorCombo.isEnabled(), "Patient doctor combo must be enabled");
                     check(doctorCombo.getItemCount() > 0, "Patient doctor combo is empty");
+                    JComboBox<?> statusCombo = findByName(dashboard[0].getContentPane(), "apptStatusCombo");
+                    check(statusCombo != null && statusCombo.getItemCount() == 2, "Patient status combo must offer exactly SCHEDULED and CANCELED");
                 }
                 logout[0]=findButton(dashboard[0].getContentPane(),"Logout");
                 check(logout[0]!=null,"Logout button missing"); logout[0].doClick();

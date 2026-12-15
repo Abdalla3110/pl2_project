@@ -5,6 +5,14 @@ import java.time.LocalDateTime;
 import java.time.LocalTime;
 
 public class AvailabilitySlot {
+    // Every slot, and therefore every appointment, is this long.
+    // Change this one number and the grid, the generated slots and the appointment length all follow.
+    public static final int SLOT_MINUTES = 30;
+
+    // The publishable window of a day. A block must start inside it and end inside it.
+    public static final LocalTime DAY_START = LocalTime.of(8, 0);
+    public static final LocalTime DAY_END = LocalTime.of(18, 0);
+
     private final String id;
     private final String doctorId;
     private final LocalDate date;

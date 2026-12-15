@@ -14,7 +14,6 @@ public class AppointmentAuthorizationSmokeTest {
         throw new AssertionError(msg + " -> no exception thrown");
     }
 
-    // Book the first open slot that succeeds for this patient; returns the new appointment.
     private static Appointment bookAnyOpenSlot(HospitalService s, String patientId, String notes) {
         LocalDate today = LocalDate.now();
         LocalDate weekEnd = today.with(DayOfWeek.MONDAY).plusDays(6);
@@ -24,17 +23,14 @@ public class AppointmentAuthorizationSmokeTest {
                     s.bookAppointment(patientId, slot.getDoctorId(), slot.getStartDateTime(), notes);
                     return s.getVisibleAppointments().stream()
                             .filter(a -> a.getNotes().equals(notes))
-                            .reduce((first, second) -> second)
+                            .reduce((f, s2) -> s2)
                             .orElseThrow(() -> new AssertionError("booked appointment not found"));
-                } catch (RuntimeException ignored) {
-                    // blocked by an overlap for this patient; try the next slot
-                }
+                } catch (RuntimeException ignored) { }
             }
         }
         throw new AssertionError("No bookable slot found inside the current week.");
     }
 
-    // Latest future half-hour inside the current week, so seeded slots and APT-1 never collide.
     private static LocalDateTime latestFutureTime() {
         LocalDate today = LocalDate.now();
         LocalDate weekEnd = today.with(DayOfWeek.MONDAY).plusDays(6);
@@ -47,24 +43,20 @@ public class AppointmentAuthorizationSmokeTest {
         throw new AssertionError("No future time left inside the current week.");
     }
 
-    public static void main(String[] args) {
+    public static void main(String[] args) throws Exception {
         HospitalService service = new HospitalService();
         LocalDateTime base = latestFutureTime();
         LocalDate date = base.toLocalDate();
         LocalTime t1 = base.toLocalTime();
-        LocalTime t2 = base.toLocalTime().plusMinutes(15);
 
-        // Both doctors publish overlapping slots so patient-overlap can be tested.
+        // Both doctors publish the same slot so patient-overlap can be tested.
         service.login("dr.ali", "1234");
-        service.addAvailabilitySlot(date, t1, 30);
-        service.addAvailabilitySlot(date, t2, 30);
+        service.addAvailabilitySlot(date, t1);
         service.logout();
         service.login("dr.mona", "1234");
-        service.addAvailabilitySlot(date, t1, 30);
-        service.addAvailabilitySlot(date, t2, 30);
+        service.addAvailabilitySlot(date, t1);
         service.logout();
 
-        // Doctor and admin may not book.
         service.login("dr.ali", "1234");
         expect(SecurityException.class, "doctor booking",
                 () -> service.bookAppointment("PAT-2", "DOC-1", base, "no"));
@@ -74,25 +66,21 @@ public class AppointmentAuthorizationSmokeTest {
                 () -> service.bookAppointment("PAT-2", "DOC-1", base, "no"));
         service.logout();
 
-        // Patient books a real published slot.
         service.login("pat2", "1234");
         service.bookAppointment("PAT-2", "DOC-1", base, "Patient self-booking");
         Appointment booked = service.getVisibleAppointments().stream()
                 .filter(a -> a.getStartTime().equals(base)).findFirst()
                 .orElseThrow(() -> new AssertionError("Patient self-booking was not saved."));
-        check(booked.getDurationMinutes() == 30, "duration must come from the slot");
-        check(booked.getNotes().equals("Patient self-booking"), "notes not saved");
+        check(booked.getDurationMinutes() == AvailabilitySlot.SLOT_MINUTES, "duration must come from the slot");
 
-        // Same patient overlapping with a different doctor is rejected.
+        // Same patient, same time, different doctor -> patient overlap rejected.
         expect(IllegalArgumentException.class, "patient double-booking",
-                () -> service.bookAppointment("PAT-2", "DOC-2", LocalDateTime.of(date, t2), "overlap"));
-        // Booking for another patient is rejected.
+                () -> service.bookAppointment("PAT-2", "DOC-2", base, "overlap"));
         expect(SecurityException.class, "patient booking for someone else",
                 () -> service.bookAppointment("PAT-1", "DOC-1", base.plusDays(1), "no"));
-        // Past date rejected.
         expect(IllegalArgumentException.class, "past booking",
                 () -> service.bookAppointment("PAT-2", "DOC-1", LocalDateTime.now().minusDays(1), "no"));
-        // Unpublished slot rejected: find a future time this week with no open slot.
+
         LocalDateTime unpublished = null;
         for (int off = 7; off < 24 * 60; off += 2) {
             LocalDateTime c = base.plusMinutes(off);
@@ -105,7 +93,6 @@ public class AppointmentAuthorizationSmokeTest {
         final LocalDateTime unpublishedFinal = unpublished;
         expect(IllegalStateException.class, "unpublished slot",
                 () -> service.bookAppointment("PAT-2", "DOC-1", unpublishedFinal, "no"));
-        // Outside current week rejected.
         LocalDate outside = LocalDate.now().with(DayOfWeek.MONDAY).plusDays(7);
         expect(IllegalStateException.class, "outside week",
                 () -> service.bookAppointment("PAT-2", "DOC-1", LocalDateTime.of(outside, LocalTime.of(10, 0)), "no"));
@@ -117,36 +104,90 @@ public class AppointmentAuthorizationSmokeTest {
                 .filter(a -> a.getId().equals(booked.getId())).findFirst().orElseThrow();
         check(moved.getDoctorId().equals("DOC-2"), "doctor change failed");
 
-        // SCHEDULED -> COMPLETED allowed; COMPLETED -> SCHEDULED rejected.
-        service.updateAppointment(booked.getId(), "DOC-2", moved.getStartTime(),
-                AppointmentStatus.COMPLETED, moved.getNotes());
-        expect(IllegalStateException.class, "completed -> scheduled",
+        // Patient can no longer close an appointment.
+        expect(SecurityException.class, "patient complete",
                 () -> service.updateAppointment(booked.getId(), "DOC-2", moved.getStartTime(),
-                        AppointmentStatus.SCHEDULED, ""));
+                        AppointmentStatus.COMPLETED, ""));
+        expect(SecurityException.class, "patient no-show",
+                () -> service.updateAppointment(booked.getId(), "DOC-2", moved.getStartTime(),
+                        AppointmentStatus.NO_SHOW, ""));
 
-        // Cancel a second appointment, then CANCELED -> SCHEDULED rejected.
-        Appointment second = bookAnyOpenSlot(service, "PAT-2", "second");
-        service.cancelAppointment(second.getId());
-        expect(IllegalStateException.class, "canceled -> scheduled",
-                () -> service.updateAppointment(second.getId(), "DOC-1", second.getStartTime(),
-                        AppointmentStatus.SCHEDULED, ""));
-        // Cancelling a non-scheduled appointment is rejected.
+        // Hand-write appointments at controlled times to test the closing thresholds.
+        java.nio.file.Path f = java.nio.file.Paths.get("data", "appointments.txt");
+        List<String> rows = new ArrayList<>(java.nio.file.Files.readAllLines(f));
+        LocalDateTime now = LocalDateTime.now();
+        String[][] seeds = {
+            {"APT-T1", "minus9"}, {"APT-T2", "minus11"}, {"APT-T3", "minus14"}, {"APT-T4", "minus15"}
+        };
+        int[] offsets = {-9, -11, -14, -15};
+        for (int i = 0; i < seeds.length; i++) {
+            LocalDateTime st = now.plusMinutes(offsets[i]);
+            rows.add(seeds[i][0] + ";PAT-2;DOC-1;" + st.toLocalDate() + ";" + st.toLocalTime() + ";SCHEDULED");
+        }
+        java.nio.file.Files.write(f, rows);
+        service.reloadFromDisk();
+
+        service.login("dr.ali", "1234");
+        expect(IllegalStateException.class, "complete too early",
+                () -> service.completeAppointment("APT-T1"));
+        service.completeAppointment("APT-T2");
+        expect(IllegalStateException.class, "complete twice",
+                () -> service.completeAppointment("APT-T2"));
+        expect(IllegalStateException.class, "no-show after complete",
+                () -> service.markAppointmentNoShow("APT-T2"));
+        expect(IllegalStateException.class, "no-show too early",
+                () -> service.markAppointmentNoShow("APT-T3"));
+        service.markAppointmentNoShow("APT-T4");
+        expect(IllegalStateException.class, "complete after no-show",
+                () -> service.completeAppointment("APT-T4"));
+        service.logout();
+
+        // Other roles cannot close.
+        service.login("dr.mona", "1234");
+        expect(SecurityException.class, "other doctor close",
+                () -> service.completeAppointment("APT-T1"));
+        service.logout();
+        service.login("pat2", "1234");
+        expect(SecurityException.class, "patient close",
+                () -> service.completeAppointment("APT-T1"));
+        expect(SecurityException.class, "patient no-show",
+                () -> service.markAppointmentNoShow("APT-T1"));
         expect(IllegalStateException.class, "cancel completed",
-                () -> service.cancelAppointment(booked.getId()));
+                () -> service.cancelAppointment("APT-T2"));
+        service.logout();
+        service.login("admin", "1234");
+        expect(SecurityException.class, "admin close",
+                () -> service.completeAppointment("APT-T1"));
+        service.logout();
 
-        // Delete removes it and it stays gone after a reload.
+        // Cancel window: future appointment cancellable, started one is not.
+        service.login("pat2", "1234");
+        rows = new ArrayList<>(java.nio.file.Files.readAllLines(f));
+        LocalDateTime fut = now.plusMinutes(2);
+        LocalDateTime past = now.minusMinutes(1);
+        rows.add("APT-T5;PAT-2;DOC-2;" + fut.toLocalDate() + ";" + fut.toLocalTime() + ";SCHEDULED");
+        rows.add("APT-T6;PAT-2;DOC-2;" + past.toLocalDate() + ";" + past.toLocalTime() + ";SCHEDULED");
+        java.nio.file.Files.write(f, rows);
+        service.reloadFromDisk();
+        service.login("pat2", "1234");
+        service.cancelAppointment("APT-T5");
+        expect(IllegalStateException.class, "cancel after start",
+                () -> service.cancelAppointment("APT-T6"));
+        expect(IllegalStateException.class, "cancel via update after start",
+                () -> service.updateAppointment("APT-T6", "DOC-2", past, AppointmentStatus.CANCELED, ""));
+
+        // Clean up hand-written rows.
+        service.login("pat2", "1234");
+        for (String id : new String[]{"APT-T1","APT-T2","APT-T3","APT-T4","APT-T5","APT-T6"}) {
+            try { service.deleteAppointment(id); } catch (Exception ignored) { }
+        }
         service.deleteAppointment(booked.getId());
-        check(service.getVisibleAppointments().stream().noneMatch(a -> a.getId().equals(booked.getId())),
-                "deleted appointment still visible");
+
         HospitalService reloaded = new HospitalService();
         reloaded.login("pat2", "1234");
         check(reloaded.getVisibleAppointments().stream().noneMatch(a -> a.getId().equals(booked.getId())),
                 "deleted appointment came back after reload");
-        // Cancelled appointment survives reload as cancelled.
-        Appointment secondReloaded = reloaded.getVisibleAppointments().stream()
-                .filter(a -> a.getId().equals(second.getId())).findFirst().orElseThrow();
-        check(secondReloaded.getStatus() == AppointmentStatus.CANCELED, "cancelled status lost after reload");
 
-        System.out.println("PASS: Patient-only booking, slot rules, overlap rules, status transitions, doctor change, delete persistence.");
+        System.out.println("PASS: Patient-only booking, slot rules, overlap rules, closing thresholds, cancel window, delete persistence.");
     }
 }

@@ -25,7 +25,11 @@ Run these checks on the team's target Windows/NetBeans machine before submission
 - [ ] Adding a slot dated outside the current week, in the past, or duplicated is rejected with a clear message.
 - [ ] Removing a free slot works and stays gone after a restart; removing a slot with a booked appointment is rejected with an explanation.
 - [ ] `dr.mona` cannot see or change `dr.ali`'s slots; admin/patient calls are rejected.
-- [ ] On a fresh install both doctors have seeded slots so `pat1` can book without admin setup.
+- [ ] Deleting a doctor removes his published slots from `availability.txt`; orphan rows are never offered.
+- [ ] The doctor's time picker lists 08:00, 08:30 … 17:30 only; publishing 10:07 or 18:00 is refused; every block is 30 minutes and screens show start–end, never minutes.
+- [ ] A hand-written slot row with duration 0 or 45 loads and books as a 30-minute block.
+- [ ] On a fresh install both doctors have seeded slots for the remaining days of this week so `pat1` can book without admin setup; on the week's last day after the last slot, the picker shows the week-end message.
+- [ ] A past slot for today never appears in the patient's time list.
 
 ## Patient booking
 - [ ] Logged in as `pat1`, the doctor combo is enabled.
@@ -47,6 +51,18 @@ Run these checks on the team's target Windows/NetBeans machine before submission
 - [ ] Admin's Appointments view is read-only with From/To date, doctor and status filters.
 - [ ] Admin cannot book, edit, cancel or delete appointments (rejected at service level).
 - [ ] Reports tab filters appointments by date range, doctor and status; patient search and doctor appointment counts work.
+
+## Doctor closing actions
+- [ ] `dr.ali` sees **Mark Completed** and **Mark No-show** on his own scheduled appointments, with a hint label showing the exact allowed times.
+- [ ] For an appointment starting 11:00: completing before 11:10 is refused (message names 11:10), allowed at 11:10; no-show refused before 11:15, allowed at 11:15.
+- [ ] `dr.mona`, `pat1` and `admin` cannot close `dr.ali`'s appointment; the patient's status combo offers only SCHEDULED/CANCELED.
+- [ ] A completed or no-show appointment cannot be cancelled, edited or closed again; a cancelled one cannot be closed.
+- [ ] After a no-show the slot stays blocked (Booked? = Yes); after a cancellation it is offered again.
+- [ ] The doctor report shows NO_SHOW/COMPLETED rows; admin filters include NO_SHOW.
+- [ ] Nothing closes itself — an appointment hours past its start stays SCHEDULED until a doctor acts.
+
+## Cross-window refresh
+- [ ] Every role's Appointments tab has a **Refresh** button; after the doctor closes an appointment in one window, Refresh in another shows the new status without restart.
 
 ## Medical records
 - [ ] Doctor creates a record with visit date, symptoms, and diagnosis.

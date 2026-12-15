@@ -133,7 +133,8 @@ public class FileStorageManager {
         for(String line:readLines(AVAILABILITY_FILE)) try {
             String[] p=fields(line);
             if(p.length<5) throw new IllegalArgumentException("Expected 5 availability columns");
-            out.add(new AvailabilitySlot(p[0],p[1],LocalDate.parse(p[2]),LocalTime.parse(p[3]),Integer.parseInt(p[4])));
+            // The stored duration column is legacy data; the grid constant is the only trusted length.
+            out.add(new AvailabilitySlot(p[0],p[1],LocalDate.parse(p[2]),LocalTime.parse(p[3]),AvailabilitySlot.SLOT_MINUTES));
         } catch(RuntimeException ex) { System.err.println("Skipping invalid availability.txt row: " + ex.getMessage()); }
         return out;
     }

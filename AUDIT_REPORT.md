@@ -35,15 +35,15 @@ Reviewed against the supplied official `Project 1: Hospital Management System` r
    - Doctors are read-only on appointments (they see only appointments booked with them) and have no appointment write path at all.
    - Patients choose the doctor, date and time; booking is rejected for past times, dates outside the current Monday-Sunday week, slots the doctor never published, and slots already taken.
    - Appointments cannot overlap for the same doctor or for the same patient.
-   - Status only moves forward: `SCHEDULED -> COMPLETED` and `SCHEDULED -> CANCELED`; completed or cancelled appointments cannot be changed.
+   - Status only moves forward: `SCHEDULED -> COMPLETED`, `SCHEDULED -> CANCELED`, `SCHEDULED -> NO_SHOW`; `COMPLETED` and `NO_SHOW` are terminal. Both closings are doctor-only and time-gated (`COMPLETE_AFTER_MINUTES`/`NO_SHOW_AFTER_MINUTES`); a no-show keeps its slot spent like a completion — only `CANCELED` frees a slot.
    - Delete actually removes the appointment from memory and from both appointment files, and appointment IDs stay unique via a max-suffix scan.
    - Canceled appointments no longer block a doctor's time slot.
 
 5. **Doctor weekly availability (new feature)**
    - New `AvailabilitySlot` model and `data/availability.txt` file (`SlotID;DoctorID;Date;Time;DurationMinutes`).
    - Doctors publish and remove only their own slots, only inside the current week, through the **My Availability** tab — their only write operation.
-   - Patients can only book published, in-week, future, still-free slots; the appointment duration comes from the slot.
-   - Seed data publishes sample slots so a fresh install is bookable immediately.
+   - Patients can only book published, in-week, future, still-free slots; the picker only lists those, so no dead option is offered, and every block is 30 minutes on a fixed grid (`AvailabilitySlot.SLOT_MINUTES`, day window 08:00–18:00).
+   - Seed data publishes slots for the remaining days of the current week, so a fresh install is bookable whenever the current week still has a future slot. On the last day of the week, after the last seeded time, nothing is bookable until the week rolls over.
 
 6. **Doctor's own report**
    - `generateDoctorOwnReport(from, to)` returns only the logged-in doctor's appointments in the date range, including cancelled/completed, sorted by start time. Read-only; other roles get `SecurityException`.

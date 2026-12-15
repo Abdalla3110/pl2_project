@@ -18,19 +18,20 @@ public class AvailabilitySmokeTest {
         return LocalDate.now().with(DayOfWeek.MONDAY).plusDays(6);
     }
 
-    // Latest future half-hour inside the current week.
+    // Latest future grid time inside the publishable day window and the current week.
     private static LocalDateTime latestFutureTime() {
         LocalDate today = LocalDate.now();
         for (LocalDate d = weekEnd(); !d.isBefore(today); d = d.minusDays(1)) {
-            for (int minute = 24 * 60 - 30; minute >= 0; minute -= 30) {
-                LocalDateTime dt = LocalDateTime.of(d, LocalTime.of(minute / 60, minute % 60));
+            for (LocalTime t = AvailabilitySlot.DAY_END.minusMinutes(AvailabilitySlot.SLOT_MINUTES);
+                    !t.isBefore(AvailabilitySlot.DAY_START); t = t.minusMinutes(AvailabilitySlot.SLOT_MINUTES)) {
+                LocalDateTime dt = LocalDateTime.of(d, t);
                 if (dt.isAfter(LocalDateTime.now().plusMinutes(30))) return dt;
             }
         }
         throw new AssertionError("No future time left inside the current week.");
     }
 
-    public static void main(String[] args) {
+    public static void main(String[] args) throws Exception {
         HospitalService service = new HospitalService();
         service.login("dr.ali", "1234");
         // Pick the latest future time this week that dr.ali has not already published.
@@ -45,7 +46,7 @@ public class AvailabilitySmokeTest {
                 }
             }
             if (taken) {
-                candidate = candidate.minusMinutes(15);
+                candidate = candidate.minusMinutes(AvailabilitySlot.SLOT_MINUTES);
                 if (!candidate.isAfter(LocalDateTime.now().plusMinutes(30))) {
                     throw new AssertionError("No unpublished future time left inside the current week.");
                 }
@@ -56,7 +57,7 @@ public class AvailabilitySmokeTest {
         LocalTime slotClock = slotTime.toLocalTime();
 
         // Doctor publishes a slot inside the current week.
-        service.addAvailabilitySlot(slotDate, slotClock, 30);
+        service.addAvailabilitySlot(slotDate, slotClock);
         AvailabilitySlot mine = service.getMyAvailability().stream()
                 .filter(s -> s.getDate().equals(slotDate) && s.getTime().equals(slotClock))
                 .findFirst().orElseThrow(() -> new AssertionError("Published slot not listed."));
@@ -69,28 +70,28 @@ public class AvailabilitySmokeTest {
 
         // Duplicate rejected.
         expect(IllegalArgumentException.class, "duplicate slot",
-                () -> service.addAvailabilitySlot(slotDate, slotClock, 30));
+                () -> service.addAvailabilitySlot(slotDate, slotClock));
         // Outside current week rejected.
         expect(IllegalArgumentException.class, "slot outside week",
-                () -> service.addAvailabilitySlot(weekEnd().plusDays(1), LocalTime.of(10, 0), 30));
+                () -> service.addAvailabilitySlot(weekEnd().plusDays(1), LocalTime.of(10, 0)));
         // Past slot rejected.
         expect(IllegalArgumentException.class, "past slot",
-                () -> service.addAvailabilitySlot(LocalDate.now(), LocalTime.of(0, 0), 30));
-        // Bad duration rejected.
-        expect(IllegalArgumentException.class, "bad duration",
-                () -> service.addAvailabilitySlot(slotDate, slotClock.plusHours(1), 0));
+                () -> service.addAvailabilitySlot(LocalDate.now(), LocalTime.of(0, 0)));
+        // Off-grid time rejected.
+        expect(IllegalArgumentException.class, "off-grid slot",
+                () -> service.addAvailabilitySlot(slotDate, LocalTime.of(10, 7)));
 
         // Other roles cannot add or remove slots.
         service.logout();
         service.login("pat1", "1234");
         expect(SecurityException.class, "patient add slot",
-                () -> service.addAvailabilitySlot(slotDate, slotClock, 30));
+                () -> service.addAvailabilitySlot(slotDate, slotClock));
         expect(SecurityException.class, "patient list slots",
                 () -> service.getMyAvailability());
         service.logout();
         service.login("admin", "1234");
         expect(SecurityException.class, "admin add slot",
-                () -> service.addAvailabilitySlot(slotDate, slotClock, 30));
+                () -> service.addAvailabilitySlot(slotDate, slotClock));
         expect(SecurityException.class, "admin remove slot",
                 () -> service.removeAvailabilitySlot(mine.getId()));
         service.logout();

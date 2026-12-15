@@ -21,7 +21,7 @@ import java.util.TreeSet;
 
 public class MainDashboardFrame extends JFrame {
     private final HospitalService service;
-    private final User currentUser;
+    private User currentUser;
     private JLabel infoLabel;
 
     // Admin Tab Components
@@ -37,13 +37,20 @@ public class MainDashboardFrame extends JFrame {
     private DefaultTableModel doctorReportModel;
     private JComboBox<Patient> cmbApptPatient;
     private JComboBox<Doctor> cmbApptDoctor;
-    private JComboBox<LocalTime> cmbApptTime;
+    private JComboBox<SlotOption> cmbApptTime;
     private JTextField txtApptDate;
-    private JLabel lblApptDuration;
+    private JLabel lblApptSlot;
     private JLabel lblApptSlotMsg;
     private JComboBox<AppointmentStatus> cmbApptStatus;
     private JTextField txtApptNotes;
     private JButton btnApptBook;
+    private JButton btnApptCancel;
+    private JLabel lblApptCancelHint;
+    private Appointment selectedAppt = null;
+    private Appointment doctorSelectedAppt = null;
+    private JButton btnMarkCompleted;
+    private JButton btnMarkNoShow;
+    private JLabel lblDoctorCloseHint;
     private String editingApptId = null;
 
     // Doctor Availability Tab Components
@@ -69,6 +76,7 @@ public class MainDashboardFrame extends JFrame {
 
     public MainDashboardFrame(HospitalService service) {
         this.service = service;
+        service.reloadFromDisk();
         this.currentUser = service.getCurrentUser();
 
         setTitle("Hospital Management System - " + currentUser.getFullName() + " (" + currentUser.getRole() + ")");
@@ -287,7 +295,7 @@ public class MainDashboardFrame extends JFrame {
         JPanel panel = new JPanel(new BorderLayout(6, 6));
 
         apptModel = new DefaultTableModel(
-                new Object[]{"Appt ID", "Patient", "Doctor", "Start Time", "Duration (min)", "Status", "Notes"}, 0
+                new Object[]{"Appt ID", "Patient", "Doctor", "Start Time", "Ends", "Status", "Notes"}, 0
         ) {
             @Override
             public boolean isCellEditable(int r, int c) { return false; }
@@ -301,7 +309,8 @@ public class MainDashboardFrame extends JFrame {
             panel.add(south, BorderLayout.SOUTH);
         } else if (currentUser.isDoctor()) {
             JPanel south = new JPanel(new BorderLayout());
-            south.add(buildDoctorReportPanel(), BorderLayout.SOUTH);
+            south.add(buildDoctorClosePanel(apptTable), BorderLayout.NORTH);
+            south.add(buildDoctorReportPanel(apptTable), BorderLayout.CENTER);
             panel.add(south, BorderLayout.SOUTH);
         } else {
             panel.add(buildAdminAppointmentFilter(), BorderLayout.SOUTH);
@@ -309,7 +318,15 @@ public class MainDashboardFrame extends JFrame {
         return panel;
     }
 
-    // Patient booking flow: date -> published times -> doctors free at that slot
+    private static final class SlotOption {
+        final AvailabilitySlot slot;
+        SlotOption(AvailabilitySlot slot) { this.slot = slot; }
+        @Override public String toString() {
+            return slot.getTime() + " - " + slot.getTime().plusMinutes(slot.getDurationMinutes());
+        }
+    }
+
+    // Patient booking flow: date -> published blocks -> doctors free at that slot
     private JPanel buildPatientAppointmentForm(JTable table) {
         JPanel wrapper = new JPanel(new BorderLayout(4, 4));
 
@@ -323,10 +340,12 @@ public class MainDashboardFrame extends JFrame {
         txtApptDate = new JTextField(LocalDate.now().toString());
         cmbApptTime = new JComboBox<>();
         cmbApptTime.setName("apptTimeCombo");
-        lblApptDuration = new JLabel("-");
-        cmbApptStatus = new JComboBox<>(AppointmentStatus.values());
+        lblApptSlot = new JLabel("-");
+        cmbApptStatus = new JComboBox<>(new AppointmentStatus[]{AppointmentStatus.SCHEDULED, AppointmentStatus.CANCELED});
+        cmbApptStatus.setName("apptStatusCombo");
         txtApptNotes = new JTextField();
         lblApptSlotMsg = new JLabel(" ");
+        lblApptCancelHint = new JLabel(" ");
 
         form.add(new JLabel("Patient:"));
         form.add(cmbApptPatient);
@@ -336,14 +355,16 @@ public class MainDashboardFrame extends JFrame {
         form.add(txtApptDate);
         form.add(new JLabel("Time:"));
         form.add(cmbApptTime);
-        form.add(new JLabel("Duration (min):"));
-        form.add(lblApptDuration);
+        form.add(new JLabel("Slot:"));
+        form.add(lblApptSlot);
         form.add(new JLabel("Status:"));
         form.add(cmbApptStatus);
         form.add(new JLabel("Notes:"));
         form.add(txtApptNotes);
         form.add(new JLabel(" "));
         form.add(lblApptSlotMsg);
+        form.add(new JLabel(" "));
+        form.add(lblApptCancelHint);
 
         txtApptDate.getDocument().addDocumentListener(new DocumentListener() {
             @Override public void insertUpdate(DocumentEvent e) { refreshApptDateCombos(); }
@@ -351,41 +372,53 @@ public class MainDashboardFrame extends JFrame {
             @Override public void changedUpdate(DocumentEvent e) { refreshApptDateCombos(); }
         });
         cmbApptTime.addActionListener(e -> refreshApptDoctorCombo());
-        cmbApptDoctor.addActionListener(e -> updateApptDurationLabel());
+        cmbApptDoctor.addActionListener(e -> updateApptSlotLabel());
 
         table.getSelectionModel().addListSelectionListener(e -> {
             if (e.getValueIsAdjusting()) return;
             int row = table.getSelectedRow();
             if (row < 0) {
                 editingApptId = null;
+                selectedAppt = null;
+                updateCancelButtonState();
                 refreshApptDateCombos();
                 return;
             }
-            loadAppointmentIntoForm(apptModel.getValueAt(row, 0).toString());
+            String id = apptModel.getValueAt(row, 0).toString();
+            selectedAppt = service.getVisibleAppointments().stream()
+                    .filter(a -> a.getId().equals(id)).findFirst().orElse(null);
+            updateCancelButtonState();
+            loadAppointmentIntoForm(id);
         });
 
         JPanel buttons = new JPanel(new FlowLayout(FlowLayout.LEFT));
         btnApptBook = new JButton("Book New Appointment");
         JButton btnUpdate = new JButton("Update Selected");
-        JButton btnCancel = new JButton("Cancel Selected");
+        btnApptCancel = new JButton("Cancel Selected");
         JButton btnDelete = new JButton("Delete Selected");
+        JButton btnRefresh = new JButton("Refresh");
+        btnRefresh.addActionListener(e -> refreshFromDisk());
 
         btnApptBook.addActionListener(e -> {
             if (!currentUser.isPatient()) { showError("Only a patient can book an appointment."); return; }
             runSafe(() -> {
                 Doctor d = (Doctor) cmbApptDoctor.getSelectedItem();
-                if (d == null) {
+                SlotOption opt = (SlotOption) cmbApptTime.getSelectedItem();
+                if (d == null || opt == null) {
                     throw new IllegalStateException("No doctor is available at that date and time. Choose another time.");
                 }
                 LocalDate date = LocalDate.parse(txtApptDate.getText().trim());
-                LocalTime time = (LocalTime) cmbApptTime.getSelectedItem();
-                if (time == null) {
-                    throw new IllegalStateException("No doctor has published availability on this date.");
-                }
                 service.bookAppointment(currentUser.getId(), d.getId(),
-                        LocalDateTime.of(date, time), txtApptNotes.getText().trim());
+                        LocalDateTime.of(date, opt.slot.getTime()), txtApptNotes.getText().trim());
                 editingApptId = null;
+                selectedAppt = null;
                 refreshAllData();
+                txtApptDate.setText(LocalDate.now().toString());
+                cmbApptTime.removeAllItems();
+                cmbApptDoctor.removeAllItems();
+                lblApptSlot.setText("-");
+                lblApptSlotMsg.setText("Appointment booked. Pick a date and time to book another one.");
+                btnApptBook.setEnabled(false);
                 showInfo("Appointment booked successfully.");
             });
         });
@@ -400,23 +433,20 @@ public class MainDashboardFrame extends JFrame {
             String apptId = apptModel.getValueAt(row, 0).toString();
             runSafe(() -> {
                 Doctor d = (Doctor) cmbApptDoctor.getSelectedItem();
-                if (d == null) {
+                SlotOption opt = (SlotOption) cmbApptTime.getSelectedItem();
+                if (d == null || opt == null) {
                     throw new IllegalStateException("No doctor is available at that date and time. Choose another time.");
                 }
                 LocalDate date = LocalDate.parse(txtApptDate.getText().trim());
-                LocalTime time = (LocalTime) cmbApptTime.getSelectedItem();
-                if (time == null) {
-                    throw new IllegalStateException("No doctor has published availability on this date.");
-                }
                 AppointmentStatus st = (AppointmentStatus) cmbApptStatus.getSelectedItem();
-                service.updateAppointment(apptId, d.getId(), LocalDateTime.of(date, time), st, txtApptNotes.getText().trim());
+                service.updateAppointment(apptId, d.getId(), LocalDateTime.of(date, opt.slot.getTime()), st, txtApptNotes.getText().trim());
                 refreshAllData();
                 reselectAppointment(apptId);
                 showInfo("Appointment updated successfully.");
             });
         });
 
-        btnCancel.addActionListener(e -> {
+        btnApptCancel.addActionListener(e -> {
             if (!currentUser.isPatient()) { showError("Only a patient can manage appointments."); return; }
             int row = table.getSelectedRow();
             if (row < 0) {
@@ -449,10 +479,12 @@ public class MainDashboardFrame extends JFrame {
         });
 
         btnApptBook.setEnabled(false);
+        btnApptCancel.setEnabled(false);
         buttons.add(btnApptBook);
         buttons.add(btnUpdate);
-        buttons.add(btnCancel);
+        buttons.add(btnApptCancel);
         buttons.add(btnDelete);
+        buttons.add(btnRefresh);
 
         wrapper.add(form, BorderLayout.CENTER);
         wrapper.add(buttons, BorderLayout.SOUTH);
@@ -468,7 +500,14 @@ public class MainDashboardFrame extends JFrame {
         editingApptId = appt.getId();
         txtApptDate.setText(appt.getStartTime().toLocalDate().toString());
         refreshApptDateCombos();
-        selectComboItem(cmbApptTime, appt.getStartTime().toLocalTime());
+        for (int i = 0; i < cmbApptTime.getItemCount(); i++) {
+            SlotOption o = cmbApptTime.getItemAt(i);
+            if (o.slot.getTime().equals(appt.getStartTime().toLocalTime())
+                    && o.slot.getDoctorId().equals(appt.getDoctorId())) {
+                cmbApptTime.setSelectedIndex(i);
+                break;
+            }
+        }
         refreshApptDoctorCombo();
         for (int i = 0; i < cmbApptDoctor.getItemCount(); i++) {
             Doctor d = cmbApptDoctor.getItemAt(i);
@@ -477,16 +516,17 @@ public class MainDashboardFrame extends JFrame {
                 break;
             }
         }
-        cmbApptStatus.setSelectedItem(appt.getStatus());
+        cmbApptStatus.setSelectedItem(appt.getStatus() == AppointmentStatus.SCHEDULED
+                || appt.getStatus() == AppointmentStatus.CANCELED ? appt.getStatus() : AppointmentStatus.SCHEDULED);
         txtApptNotes.setText(appt.getNotes());
-        updateApptDurationLabel();
+        updateApptSlotLabel();
     }
 
     private void refreshApptDateCombos() {
         if (cmbApptTime == null || txtApptDate == null) return;
         cmbApptTime.removeAllItems();
         cmbApptDoctor.removeAllItems();
-        lblApptDuration.setText("-");
+        lblApptSlot.setText("-");
         LocalDate date;
         try {
             date = LocalDate.parse(txtApptDate.getText().trim());
@@ -505,13 +545,11 @@ public class MainDashboardFrame extends JFrame {
         }
         List<AvailabilitySlot> open = service.getOpenSlots(date, editingApptId);
         if (open.isEmpty()) {
-            lblApptSlotMsg.setText("No doctor has published availability on this date.");
+            lblApptSlotMsg.setText("No doctor has published availability on this date. The current week ends on " + weekEnd + ".");
             btnApptBook.setEnabled(false);
             return;
         }
-        TreeSet<LocalTime> times = new TreeSet<>();
-        for (AvailabilitySlot s : open) times.add(s.getTime());
-        for (LocalTime t : times) cmbApptTime.addItem(t);
+        for (AvailabilitySlot s : open) cmbApptTime.addItem(new SlotOption(s));
         if (cmbApptTime.getItemCount() > 0) cmbApptTime.setSelectedIndex(0);
     }
 
@@ -522,15 +560,16 @@ public class MainDashboardFrame extends JFrame {
         LocalTime time;
         try {
             date = LocalDate.parse(txtApptDate.getText().trim());
-            time = (LocalTime) cmbApptTime.getSelectedItem();
-        } catch (DateTimeParseException | NullPointerException ex) {
-            updateApptDurationLabel();
+            SlotOption opt = (SlotOption) cmbApptTime.getSelectedItem();
+            time = opt == null ? null : opt.slot.getTime();
+        } catch (DateTimeParseException | NullPointerException | ClassCastException ex) {
+            updateApptSlotLabel();
             return;
         }
         if (time == null) {
             lblApptSlotMsg.setText("Pick a date and time first.");
             btnApptBook.setEnabled(false);
-            updateApptDurationLabel();
+            updateApptSlotLabel();
             return;
         }
         List<Doctor> doctors = service.getAvailableDoctors(date, time, editingApptId);
@@ -542,24 +581,33 @@ public class MainDashboardFrame extends JFrame {
             lblApptSlotMsg.setText(" ");
             btnApptBook.setEnabled(true);
         }
-        updateApptDurationLabel();
+        updateApptSlotLabel();
     }
 
-    private void updateApptDurationLabel() {
-        if (lblApptDuration == null || txtApptDate == null) return;
-        try {
-            LocalDate date = LocalDate.parse(txtApptDate.getText().trim());
-            LocalTime time = (LocalTime) cmbApptTime.getSelectedItem();
-            Doctor d = (Doctor) cmbApptDoctor.getSelectedItem();
-            if (date == null || time == null || d == null) { lblApptDuration.setText("-"); return; }
-            for (AvailabilitySlot s : service.getOpenSlots(date, editingApptId)) {
-                if (s.getDoctorId().equals(d.getId()) && s.getTime().equals(time)) {
-                    lblApptDuration.setText(String.valueOf(s.getDurationMinutes()));
-                    return;
-                }
-            }
-        } catch (Exception ignored) { }
-        lblApptDuration.setText("-");
+    private void updateApptSlotLabel() {
+        if (lblApptSlot == null) return;
+        SlotOption opt = (SlotOption) cmbApptTime.getSelectedItem();
+        lblApptSlot.setText(opt == null ? "-" : opt.toString());
+    }
+
+    private void updateCancelButtonState() {
+        if (btnApptCancel == null) return;
+        boolean canCancel = selectedAppt != null
+                && selectedAppt.getStatus() == AppointmentStatus.SCHEDULED
+                && selectedAppt.getStartTime().isAfter(LocalDateTime.now());
+        btnApptCancel.setEnabled(canCancel);
+        if (lblApptCancelHint != null) {
+            lblApptCancelHint.setText(selectedAppt != null
+                    && selectedAppt.getStatus() == AppointmentStatus.SCHEDULED
+                    && !canCancel
+                    ? "This appointment has started. Only the doctor can close it." : " ");
+        }
+    }
+
+    private void refreshFromDisk() {
+        service.reloadFromDisk();
+        currentUser = service.getCurrentUser();
+        refreshAllData();
     }
 
     private void reselectAppointment(String apptId) {
@@ -581,13 +629,95 @@ public class MainDashboardFrame extends JFrame {
         }
     }
 
+    // Doctor's closing actions on his own appointments
+    private JPanel buildDoctorClosePanel(JTable table) {
+        JPanel panel = new JPanel(new FlowLayout(FlowLayout.LEFT));
+        panel.setBorder(BorderFactory.createTitledBorder("Close Appointment"));
+        btnMarkCompleted = new JButton("Mark Completed");
+        btnMarkNoShow = new JButton("Mark No-show");
+        JButton btnRefresh = new JButton("Refresh");
+        lblDoctorCloseHint = new JLabel("Select a scheduled appointment.");
+        btnMarkCompleted.setEnabled(false);
+        btnMarkNoShow.setEnabled(false);
+
+        table.getSelectionModel().addListSelectionListener(e -> {
+            if (e.getValueIsAdjusting()) return;
+            int row = table.getSelectedRow();
+            doctorSelectedAppt = row < 0 ? null : service.getVisibleAppointments().stream()
+                    .filter(a -> a.getId().equals(apptModel.getValueAt(row, 0).toString()))
+                    .findFirst().orElse(null);
+            updateDoctorCloseState();
+        });
+
+        btnMarkCompleted.addActionListener(e -> {
+            if (doctorSelectedAppt == null) return;
+            String id = doctorSelectedAppt.getId();
+            runSafe(() -> {
+                service.completeAppointment(id);
+                refreshAllData();
+                reselectAppointment(id);
+                showInfo("Appointment marked completed.");
+            });
+        });
+        btnMarkNoShow.addActionListener(e -> {
+            if (doctorSelectedAppt == null) return;
+            String id = doctorSelectedAppt.getId();
+            runSafe(() -> {
+                service.markAppointmentNoShow(id);
+                refreshAllData();
+                reselectAppointment(id);
+                showInfo("Appointment marked no-show.");
+            });
+        });
+        btnRefresh.addActionListener(e -> refreshFromDisk());
+
+        panel.add(btnMarkCompleted);
+        panel.add(btnMarkNoShow);
+        panel.add(btnRefresh);
+        panel.add(lblDoctorCloseHint);
+        return panel;
+    }
+
+    private void updateDoctorCloseState() {
+        if (btnMarkCompleted == null) return;
+        Appointment a = doctorSelectedAppt;
+        if (a == null) {
+            lblDoctorCloseHint.setText("Select a scheduled appointment.");
+            btnMarkCompleted.setEnabled(false);
+            btnMarkNoShow.setEnabled(false);
+            return;
+        }
+        if (a.getStatus() != AppointmentStatus.SCHEDULED) {
+            lblDoctorCloseHint.setText("This appointment is " + a.getStatus() + ".");
+            btnMarkCompleted.setEnabled(false);
+            btnMarkNoShow.setEnabled(false);
+            return;
+        }
+        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime completeAt = a.getStartTime().plusMinutes(HospitalService.COMPLETE_AFTER_MINUTES);
+        LocalDateTime noShowAt = a.getStartTime().plusMinutes(HospitalService.NO_SHOW_AFTER_MINUTES);
+        boolean canComplete = !now.isBefore(completeAt);
+        boolean canNoShow = !now.isBefore(noShowAt);
+        btnMarkCompleted.setEnabled(canComplete);
+        btnMarkNoShow.setEnabled(canNoShow);
+        String completeTime = completeAt.toLocalTime().withSecond(0).withNano(0).toString();
+        String noShowTime = noShowAt.toLocalTime().withSecond(0).withNano(0).toString();
+        if (!canComplete) {
+            lblDoctorCloseHint.setText("Can be completed from " + completeTime + " and marked no-show from " + noShowTime + ".");
+        } else if (!canNoShow) {
+            lblDoctorCloseHint.setText("Can be completed now. No-show from " + noShowTime + ".");
+        } else {
+            lblDoctorCloseHint.setText("Can be completed or marked no-show.");
+        }
+    }
+
     // Doctor's read-only appointments report over a chosen period
-    private JPanel buildDoctorReportPanel() {
+    private JPanel buildDoctorReportPanel(JTable table) {
         JPanel panel = new JPanel(new BorderLayout(4, 4));
         panel.setBorder(BorderFactory.createTitledBorder("My appointments report"));
 
         doctorReportModel = new DefaultTableModel(
-                new Object[]{"Appt ID", "Patient", "Date", "Time", "Duration (min)", "Status", "Notes"}, 0
+                new Object[]{"Appt ID", "Patient", "Date", "Time", "Ends", "Status", "Notes"}, 0
         ) {
             @Override
             public boolean isCellEditable(int r, int c) { return false; }
@@ -608,7 +738,7 @@ public class MainDashboardFrame extends JFrame {
                         service.getUserNameById(a.getPatientId()),
                         a.getStartTime().toLocalDate().toString(),
                         a.getStartTime().toLocalTime().withSecond(0).withNano(0).toString(),
-                        a.getDurationMinutes(),
+                        a.getStartTime().plusMinutes(a.getDurationMinutes()).toLocalTime().withSecond(0).withNano(0).toString(),
                         a.getStatus(),
                         a.getNotes()
                 });
@@ -629,7 +759,9 @@ public class MainDashboardFrame extends JFrame {
         JTextField txtFrom = new JTextField(10);
         JTextField txtTo = new JTextField(10);
         cmbAdminApptDoctor = new JComboBox<>();
-        JComboBox<String> cmbStatus = new JComboBox<>(new String[]{"ALL", "SCHEDULED", "COMPLETED", "CANCELED"});
+        JComboBox<String> cmbStatus = new JComboBox<>(new String[]{"ALL", "SCHEDULED", "COMPLETED", "CANCELED", "NO_SHOW"});
+        JButton btnRefresh = new JButton("Refresh");
+        btnRefresh.addActionListener(e -> refreshFromDisk());
         JButton btnFilter = new JButton("Filter");
         btnFilter.addActionListener(e -> runSafe(() -> {
             LocalDate from = txtFrom.getText().trim().isEmpty() ? null : LocalDate.parse(txtFrom.getText().trim());
@@ -652,6 +784,7 @@ public class MainDashboardFrame extends JFrame {
         bar.add(new JLabel("Status:"));
         bar.add(cmbStatus);
         bar.add(btnFilter);
+        bar.add(btnRefresh);
         refreshAdminApptFilterCombos(cmbAdminApptDoctor);
         return bar;
     }
@@ -678,7 +811,7 @@ public class MainDashboardFrame extends JFrame {
         panel.add(weekLabel, BorderLayout.NORTH);
 
         availModel = new DefaultTableModel(
-                new Object[]{"Slot ID", "Date", "Time", "Duration (min)", "Booked?"}, 0
+                new Object[]{"Slot ID", "Date", "Time", "Booked?"}, 0
         ) {
             @Override
             public boolean isCellEditable(int r, int c) { return false; }
@@ -691,25 +824,24 @@ public class MainDashboardFrame extends JFrame {
         form.setBorder(BorderFactory.createTitledBorder("Publish Availability Slot"));
         JTextField txtDate = new JTextField(10);
         txtDate.setText(LocalDate.now().toString());
-        JTextField txtTime = new JTextField(6);
-        txtTime.setText("09:00");
-        JTextField txtDuration = new JTextField(4);
-        txtDuration.setText("30");
+        JComboBox<LocalTime> cmbTime = new JComboBox<>();
+        for (LocalTime t = AvailabilitySlot.DAY_START;
+                !t.plusMinutes(AvailabilitySlot.SLOT_MINUTES).isAfter(AvailabilitySlot.DAY_END);
+                t = t.plusMinutes(AvailabilitySlot.SLOT_MINUTES)) {
+            cmbTime.addItem(t);
+        }
         JButton btnAddSlot = new JButton("Add Slot");
         btnAddSlot.addActionListener(e -> runSafe(() -> {
             LocalDate date = LocalDate.parse(txtDate.getText().trim());
-            LocalTime time = LocalTime.parse(txtTime.getText().trim());
-            int duration = Integer.parseInt(txtDuration.getText().trim());
-            service.addAvailabilitySlot(date, time, duration);
+            LocalTime time = (LocalTime) cmbTime.getSelectedItem();
+            service.addAvailabilitySlot(date, time);
             refreshAvailability();
             showInfo("Slot published.");
         }));
         form.add(new JLabel("Date (yyyy-MM-dd):"));
         form.add(txtDate);
-        form.add(new JLabel("Time (HH:mm):"));
-        form.add(txtTime);
-        form.add(new JLabel("Duration (min):"));
-        form.add(txtDuration);
+        form.add(new JLabel("Time:"));
+        form.add(cmbTime);
         form.add(btnAddSlot);
 
         JPanel buttons = new JPanel(new FlowLayout(FlowLayout.LEFT));
@@ -824,7 +956,7 @@ public class MainDashboardFrame extends JFrame {
         txtReportFrom = new JTextField(10);
         txtReportTo = new JTextField(10);
         cmbReportDoctor = new JComboBox<>();
-        cmbReportStatus = new JComboBox<>(new String[]{"ALL", "SCHEDULED", "COMPLETED", "CANCELED"});
+        cmbReportStatus = new JComboBox<>(new String[]{"ALL", "SCHEDULED", "COMPLETED", "CANCELED", "NO_SHOW"});
         JButton btnGenApptReport = new JButton("Generate Report");
         btnGenApptReport.addActionListener(e -> runSafe(() -> {
             LocalDate from = txtReportFrom.getText().trim().isEmpty() ? null : LocalDate.parse(txtReportFrom.getText().trim());
@@ -1040,7 +1172,7 @@ public class MainDashboardFrame extends JFrame {
                 service.getUserNameById(a.getPatientId()),
                 service.getUserNameById(a.getDoctorId()),
                 a.getStartTime().format(Appointment.FORMATTER),
-                a.getDurationMinutes(),
+                a.getStartTime().plusMinutes(a.getDurationMinutes()).toLocalTime().withSecond(0).withNano(0),
                 a.getStatus(),
                 a.getNotes()
         });
@@ -1105,8 +1237,8 @@ public class MainDashboardFrame extends JFrame {
             availModel.addRow(new Object[]{
                     s.getId(),
                     s.getDate().toString(),
-                    s.getTime().withSecond(0).withNano(0).toString(),
-                    s.getDurationMinutes(),
+                    s.getTime().withSecond(0).withNano(0) + " - "
+                            + s.getTime().plusMinutes(s.getDurationMinutes()).withSecond(0).withNano(0),
                     booked ? "Yes" : "No"
             });
         }
@@ -1176,8 +1308,10 @@ public class MainDashboardFrame extends JFrame {
     private void runSafe(Runnable action) {
         try {
             action.run();
-        } catch (DateTimeParseException | NumberFormatException ex) {
+        } catch (DateTimeParseException ex) {
             showError("Enter the date as yyyy-MM-dd and the time as HH:mm.");
+        } catch (NumberFormatException ex) {
+            showError("Enter a whole number for the age or the duration.");
         } catch (Exception ex) {
             showError(ex.getMessage());
         }

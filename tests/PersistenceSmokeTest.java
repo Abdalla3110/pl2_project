@@ -29,7 +29,7 @@ public class PersistenceSmokeTest {
         throw new AssertionError("No bookable slot found inside the current week.");
     }
 
-    public static void main(String[] args) {
+    public static void main(String[] args) throws Exception {
         HospitalService service = new HospitalService();
 
         // Admin edits a user.
@@ -72,6 +72,34 @@ public class PersistenceSmokeTest {
         check(visible.stream().noneMatch(a -> a.getId().equals(deleted.getId())),
                 "deleted appointment came back after reload");
 
-        System.out.println("PASS: User edit, booking, cancellation and deletion all survive a restart.");
+        // Closing statuses survive a restart and are visible to patient and admin.
+        java.nio.file.Path f = java.nio.file.Paths.get("data", "appointments.txt");
+        List<String> rows = new ArrayList<>(java.nio.file.Files.readAllLines(f));
+        LocalDateTime past = LocalDateTime.now().minusMinutes(20);
+        rows.add("APT-P1;PAT-2;" + keptAfter.getDoctorId() + ";" + past.toLocalDate() + ";" + past.toLocalTime() + ";SCHEDULED");
+        rows.add("APT-P2;PAT-2;" + keptAfter.getDoctorId() + ";" + past.plusMinutes(1).toLocalDate() + ";" + past.plusMinutes(1).toLocalTime() + ";SCHEDULED");
+        java.nio.file.Files.write(f, rows);
+        HospitalService s2 = new HospitalService();
+        s2.login("dr.ali", "1234");
+        String docId = keptAfter.getDoctorId();
+        if (!"DOC-1".equals(docId)) { s2.logout(); s2.login("dr.mona", "1234"); }
+        s2.completeAppointment("APT-P1");
+        s2.markAppointmentNoShow("APT-P2");
+        s2.logout();
+
+        HospitalService s3 = new HospitalService();
+        s3.login("admin", "1234");
+        check(s3.getVisibleAppointments().stream().anyMatch(a -> a.getId().equals("APT-P1") && a.getStatus() == AppointmentStatus.COMPLETED),
+                "COMPLETED not visible to admin after restart");
+        check(s3.getVisibleAppointments().stream().anyMatch(a -> a.getId().equals("APT-P2") && a.getStatus() == AppointmentStatus.NO_SHOW),
+                "NO_SHOW not visible to admin after restart");
+        s3.logout();
+        s3.login("pat2", "1234");
+        check(s3.getVisibleAppointments().stream().anyMatch(a -> a.getId().equals("APT-P1") && a.getStatus() == AppointmentStatus.COMPLETED),
+                "COMPLETED not visible to patient after restart");
+        s3.deleteAppointment("APT-P1");
+        s3.deleteAppointment("APT-P2");
+
+        System.out.println("PASS: User edit, booking, cancellation, deletion and closed statuses all survive a restart.");
     }
 }

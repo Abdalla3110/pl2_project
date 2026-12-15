@@ -52,10 +52,10 @@ The `DepartmentID` column is populated for doctors and left blank for other role
 There are three roles: **Admin**, **Doctor**, and **Patient**.
 
 - Login, logout, and a working **My Profile** screen for every role (full name, phone, email, password; ID read-only).
-- **Patient**: books, reschedules, cancels and deletes his own appointments. Booking runs against the slots doctors published for the current week: pick a date inside this week, pick a published time, then pick one of the doctors free at that slot. The appointment takes the slot's duration.
-- **Doctor**: read-only view of his own appointments, his own read-only appointment report over a chosen period, and the **My Availability** tab where he publishes and removes his own weekly slots — his only write operation. He also creates and edits his own medical records.
+- **Patient**: books, reschedules, cancels (only before the start time) and deletes his own appointments. Booking runs against the 30-minute blocks doctors published for the current week — past times are not offered at all. Pick a date inside this week, pick a published block shown as a start and end (for example `10:00 - 10:30`), then pick one of the doctors free at that slot. On the last day of the week the app can be empty until the new week starts, because only the current week is bookable.
+- **Doctor**: read-only view of his own appointments plus two closing actions — he can mark his own appointment `COMPLETED` from 10 minutes after its start and `NO_SHOW` from 15 minutes after it; both are terminal and a no-show keeps its slot spent just like a completion, while only a cancellation returns a slot to the pool. He also manages his own weekly availability (30-minute blocks between 08:00 and 18:00), writes his own medical records, and has his own read-only report over a chosen period.
 - **Admin**: user management (patients and doctors only), department CRUD and doctor assignment, a read-only appointment list with date-range/doctor/status filters, the full reports dashboard, and read-only medical records.
-- Rules enforced in the service layer: no past bookings, no double booking of a doctor or a patient, appointments only inside the current week, status only moves forward (`SCHEDULED -> COMPLETED` / `CANCELED`), and every mutation is written to the text files immediately.
+- Rules enforced in the service layer: no past bookings, no double booking of a doctor or a patient, appointments only inside the current week on a fixed 30-minute grid, status only moves forward (`SCHEDULED -> COMPLETED` / `CANCELED` / `NO_SHOW`, the last two doctor-only and time-gated), and every mutation is written to the text files immediately.
 
 ## Build and test
 

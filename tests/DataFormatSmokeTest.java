@@ -32,6 +32,7 @@ public class DataFormatSmokeTest {
         Path avail = Paths.get("data/availability.txt");
         check(Files.exists(avail), "availability.txt must exist");
         check(Files.readAllLines(avail).stream().filter(x->!x.isBlank()).allMatch(x->x.split(";",-1).length==5), "availability schema must have 5 columns");
+        check(AppointmentStatus.valueOf("NO_SHOW") == AppointmentStatus.NO_SHOW, "NO_SHOW status must round-trip by name");
         System.out.println("PASS: Email persistence and official semicolon-delimited schemas.");
     }
 }

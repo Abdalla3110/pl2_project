@@ -57,14 +57,14 @@ public class HospitalService {
                 "Gastritis"
         ));
 
-        // Seed a few bookable slots inside the current week so a fresh install works.
-        int slotNum = 1;
-        for (int dayOffset = 0; dayOffset < 3; dayOffset++) {
-            LocalDate date = LocalDate.now().plusDays(dayOffset);
-            if (!isInsideCurrentWeek(date)) continue;
+        // Seed slots for the remaining days of the current week so a fresh install is bookable.
+        LocalTime[] seedTimes = {LocalTime.of(9, 0), LocalTime.of(11, 0), LocalTime.of(14, 0), LocalTime.of(16, 0)};
+        for (LocalDate d = LocalDate.now(); isInsideCurrentWeek(d); d = d.plusDays(1)) {
             for (String doctorId : new String[]{"DOC-1", "DOC-2"}) {
-                for (LocalTime time : new LocalTime[]{LocalTime.of(10, 0), LocalTime.of(11, 0)}) {
-                    availability.add(new AvailabilitySlot("SLOT-" + (slotNum++), doctorId, date, time, 30));
+                for (LocalTime t : seedTimes) {
+                    if (LocalDateTime.of(d, t).isAfter(LocalDateTime.now())) {
+                        availability.add(new AvailabilitySlot(nextSlotId(), doctorId, d, t, AvailabilitySlot.SLOT_MINUTES));
+                    }
                 }
             }
         }
@@ -97,6 +97,17 @@ public class HospitalService {
 
     public User getCurrentUser() {
         return currentUser;
+    }
+
+    // Re-read every file so a window sees changes another user just saved.
+    public void reloadFromDisk() {
+        String currentId = currentUser == null ? null : currentUser.getId();
+        users.clear(); users.addAll(storage.loadUsers());
+        departments.clear(); departments.addAll(storage.loadDepartments());
+        appointments.clear(); appointments.addAll(storage.loadAppointments());
+        medicalRecords.clear(); medicalRecords.addAll(storage.loadMedicalRecords());
+        availability.clear(); availability.addAll(storage.loadAvailability());
+        currentUser = currentId == null ? null : findUserById(currentId).orElse(null);
     }
 
     public void updateOwnProfile(String fullName, String phone, String password) { updateOwnProfile(fullName, phone, currentUser == null ? "" : currentUser.getEmail(), password); }
@@ -215,6 +226,8 @@ public class HospitalService {
         boolean removed = users.removeIf(u -> u.getId().equals(id));
         if (!removed) throw new NoSuchElementException("User not found.");
         storage.saveUsers(users);
+        boolean slotsRemoved = availability.removeIf(s -> s.getDoctorId().equals(id));
+        if (slotsRemoved) storage.saveAvailability(availability);
     }
 
     // --- Administrative Module: Departments & Doctor Assignment ---
@@ -364,6 +377,9 @@ public class HospitalService {
             throw new IllegalArgumentException("Appointment date, time and status are required.");
         }
         validatePatientAndDoctor(target.getPatientId(), doctorId);
+        if (newStatus == AppointmentStatus.COMPLETED || newStatus == AppointmentStatus.NO_SHOW) {
+            throw new SecurityException("Only the doctor can close an appointment.");
+        }
 
         int durationMinutes = target.getDurationMinutes();
         if (newStatus != AppointmentStatus.CANCELED) {
@@ -401,6 +417,11 @@ public class HospitalService {
             }
         }
 
+        if (newStatus == AppointmentStatus.CANCELED
+                && !LocalDateTime.now().isBefore(target.getStartTime())) {
+            throw new IllegalStateException("An appointment can only be cancelled before its start time.");
+        }
+
         target.setDoctorId(doctorId);
         target.setStartTime(newStartTime);
         target.setDurationMinutes(durationMinutes);
@@ -423,7 +444,54 @@ public class HospitalService {
         if (target.getStatus() != AppointmentStatus.SCHEDULED) {
             throw new IllegalStateException("Only a scheduled appointment can be cancelled.");
         }
+        if (!LocalDateTime.now().isBefore(target.getStartTime())) {
+            throw new IllegalStateException("An appointment can only be cancelled before its start time.");
+        }
         target.setStatus(AppointmentStatus.CANCELED);
+        storage.saveAppointments(appointments);
+    }
+
+    // --- Doctor closing actions: the only appointment writes a doctor has ---
+    // How long after an appointment's start time the doctor may close it.
+    // Change these two numbers only; the checks below read them.
+    public static final int COMPLETE_AFTER_MINUTES = 10;
+    public static final int NO_SHOW_AFTER_MINUTES = 15;
+
+    public void completeAppointment(String appointmentId) {
+        closeOwnAppointment(appointmentId, AppointmentStatus.COMPLETED, COMPLETE_AFTER_MINUTES, "completed");
+    }
+
+    public void markAppointmentNoShow(String appointmentId) {
+        closeOwnAppointment(appointmentId, AppointmentStatus.NO_SHOW, NO_SHOW_AFTER_MINUTES, "marked no-show");
+    }
+
+    private void closeOwnAppointment(String appointmentId, AppointmentStatus targetStatus,
+                                     int minutesAfterStart, String action) {
+        if (currentUser == null || currentUser.getRole() != Role.DOCTOR) {
+            throw new SecurityException("Only the doctor can close an appointment.");
+        }
+        Appointment target = appointments.stream()
+                .filter(a -> a.getId().equals(appointmentId))
+                .findFirst()
+                .orElseThrow(() -> new NoSuchElementException("Appointment not found."));
+        if (!target.getDoctorId().equals(currentUser.getId())) {
+            throw new SecurityException("Doctors can only close their own appointments.");
+        }
+        if (target.getStatus() == AppointmentStatus.COMPLETED) {
+            throw new IllegalStateException("This appointment is already completed.");
+        }
+        if (target.getStatus() == AppointmentStatus.NO_SHOW) {
+            throw new IllegalStateException("This appointment is already marked no-show.");
+        }
+        if (target.getStatus() == AppointmentStatus.CANCELED) {
+            throw new IllegalStateException("A cancelled appointment cannot be closed.");
+        }
+        LocalDateTime earliest = target.getStartTime().plusMinutes(minutesAfterStart);
+        if (LocalDateTime.now().isBefore(earliest)) {
+            throw new IllegalStateException("This appointment can be " + action + " from "
+                    + earliest.toLocalTime().withSecond(0).withNano(0) + ".");
+        }
+        target.setStatus(targetStatus);
         storage.saveAppointments(appointments);
     }
 
@@ -443,7 +511,7 @@ public class HospitalService {
     }
 
     // --- Doctor Availability Module (the only write a doctor has) ---
-    public void addAvailabilitySlot(LocalDate date, LocalTime time, int durationMinutes) {
+    public void addAvailabilitySlot(LocalDate date, LocalTime time) {
         if (currentUser == null || currentUser.getRole() != Role.DOCTOR) {
             throw new SecurityException("Only the doctor can manage his own availability.");
         }
@@ -456,8 +524,12 @@ public class HospitalService {
         if (!LocalDateTime.of(date, time).isAfter(LocalDateTime.now())) {
             throw new IllegalArgumentException("Slot time must be in the future.");
         }
-        if (durationMinutes <= 0) {
-            throw new IllegalArgumentException("Duration must be greater than zero.");
+        if (time.getMinute() % AvailabilitySlot.SLOT_MINUTES != 0 || time.getSecond() != 0 || time.getNano() != 0) {
+            throw new IllegalArgumentException("Slots must start on the " + AvailabilitySlot.SLOT_MINUTES + " minute grid, for example 10:00 or 10:30.");
+        }
+        if (time.isBefore(AvailabilitySlot.DAY_START)
+                || time.plusMinutes(AvailabilitySlot.SLOT_MINUTES).isAfter(AvailabilitySlot.DAY_END)) {
+            throw new IllegalArgumentException("Slots must be inside " + AvailabilitySlot.DAY_START + " and " + AvailabilitySlot.DAY_END + ".");
         }
         for (AvailabilitySlot s : availability) {
             if (s.getDoctorId().equals(currentUser.getId())
@@ -465,7 +537,7 @@ public class HospitalService {
                 throw new IllegalArgumentException("You have already published that slot.");
             }
         }
-        availability.add(new AvailabilitySlot(nextSlotId(), currentUser.getId(), date, time, durationMinutes));
+        availability.add(new AvailabilitySlot(nextSlotId(), currentUser.getId(), date, time, AvailabilitySlot.SLOT_MINUTES));
         storage.saveAvailability(availability);
     }
 
@@ -501,6 +573,8 @@ public class HospitalService {
         if (date == null) return Collections.emptyList();
         return availability.stream()
                 .filter(s -> s.getDate().equals(date))
+                .filter(s -> !isInThePast(s))
+                .filter(s -> findUserById(s.getDoctorId()).filter(u -> u instanceof Doctor).isPresent())
                 .filter(s -> !isSlotOccupied(s, excludeAppointmentId))
                 .sorted(Comparator.comparing(AvailabilitySlot::getTime))
                 .collect(Collectors.toList());
@@ -510,7 +584,8 @@ public class HospitalService {
         if (date == null || time == null) return Collections.emptyList();
         Set<String> doctorIds = new LinkedHashSet<>();
         for (AvailabilitySlot s : availability) {
-            if (s.getDate().equals(date) && s.getTime().equals(time) && !isSlotOccupied(s, excludeAppointmentId)) {
+            if (s.getDate().equals(date) && s.getTime().equals(time)
+                    && !isInThePast(s) && !isSlotOccupied(s, excludeAppointmentId)) {
                 doctorIds.add(s.getDoctorId());
             }
         }
@@ -656,6 +731,10 @@ public class HospitalService {
         if (findUserById(doctorId).filter(u -> u instanceof Doctor).isEmpty()) {
             throw new NoSuchElementException("Selected doctor is invalid.");
         }
+    }
+
+    private boolean isInThePast(AvailabilitySlot slot) {
+        return !slot.getStartDateTime().isAfter(LocalDateTime.now());
     }
 
     // The current week is the Monday-to-Sunday week that contains today.
