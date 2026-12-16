@@ -39,7 +39,7 @@ public class LoginFrame extends JFrame {
         lblPassword.setText("Password:");
         txtPassword = new javax.swing.JPasswordField();
         lblDemo = new javax.swing.JLabel();
-        lblDemo.setText("Demo accounts (password 1234)");
+        lblDemo.setText("Demo: admin / dr.ali / dr.mona / pat1 / pat2  (password 1234)");
         btnLogin = new javax.swing.JButton();
         btnLogin.setText("Login");
         getContentPane().setLayout(null);

@@ -63,7 +63,7 @@
     </Component>
     <Component class="javax.swing.JLabel" name="lblDemo">
         <Properties>
-            <Property name="text" type="java.lang.String" value="Demo accounts (password 1234)" />
+            <Property name="text" type="java.lang.String" value="Demo: admin / dr.ali / dr.mona / pat1 / pat2  (password 1234)" />
         </Properties>
         <AuxValues />
         <Constraints>

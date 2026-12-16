@@ -56,17 +56,30 @@ public class HospitalService {
             }
         }
 
-        // The demo appointment sits on a published DOC-1 block when one exists.
-        LocalDateTime apptStart = availability.stream()
-                .filter(s -> s.getDoctorId().equals("DOC-1"))
-                .map(AvailabilitySlot::getStartDateTime)
-                .min(LocalDateTime::compareTo)
-                .orElse(LocalDate.now().atTime(10, 0));
-        appointments.add(new Appointment(
-                "APT-1", "PAT-1", "DOC-1",
-                apptStart, AvailabilitySlot.SLOT_MINUTES,
-                AppointmentStatus.SCHEDULED, "Routine checkup"
-        ));
+        // The demo appointment sits on a published DOC-1 block; none is seeded off-grid.
+        AvailabilitySlot demoSlot = null;
+        for (AvailabilitySlot s : availability) {
+            if (s.getDoctorId().equals("DOC-1")) { demoSlot = s; break; }
+        }
+        if (demoSlot != null) {
+            appointments.add(new Appointment("APT-1", "PAT-1", "DOC-1",
+                    demoSlot.getStartDateTime(), demoSlot.getDurationMinutes(),
+                    AppointmentStatus.SCHEDULED, "Routine checkup"));
+        }
+
+        // One closed visit in the past so the closed statuses are visible from launch.
+        LocalDateTime closedAt = LocalDateTime.now().minusMinutes(40);
+        LocalDate closedDate = closedAt.toLocalDate();
+        LocalTime closedTime = closedAt.toLocalTime().withSecond(0).withNano(0);
+        closedTime = closedTime.minusMinutes(closedTime.getMinute() % AvailabilitySlot.SLOT_MINUTES);
+        if (isInsideCurrentWeek(closedDate)
+                && !closedTime.isBefore(AvailabilitySlot.DAY_START)
+                && !isSlotTaken(closedDate, closedTime, "DOC-1")) {
+            availability.add(new AvailabilitySlot(nextSlotId(), "DOC-1", closedDate, closedTime, AvailabilitySlot.SLOT_MINUTES));
+            appointments.add(new Appointment(nextAppointmentId(), "PAT-2", "DOC-1",
+                    LocalDateTime.of(closedDate, closedTime), AvailabilitySlot.SLOT_MINUTES,
+                    AppointmentStatus.COMPLETED, "Seeded past visit"));
+        }
 
         medicalRecords.add(new MedicalRecord(
                 "REC-1", "PAT-1", "DOC-1",
@@ -627,8 +640,28 @@ public class HospitalService {
             throw new IllegalArgumentException("Symptoms and diagnosis are required.");
         }
 
-        String id = "REC-" + (medicalRecords.size() + 1) + "-" + (System.currentTimeMillis() % 1000);
+        int next = medicalRecords.stream()
+                .map(r -> r.getRecordId().split("-"))
+                .filter(p -> p.length > 1 && p[1].matches("\\d+"))
+                .mapToInt(p -> Integer.parseInt(p[1]))
+                .max().orElse(0) + 1;
+        String id = "REC-" + next + "-" + (System.currentTimeMillis() % 1000);
         medicalRecords.add(new MedicalRecord(id, patientId, currentUser.getId(), visitDate, symptoms.trim(), diagnosis.trim()));
+        storage.saveMedicalRecords(medicalRecords);
+    }
+
+    public void deleteMedicalRecord(String recordId) {
+        if (currentUser == null || !currentUser.canCreateOrEditMedicalRecords()) {
+            throw new SecurityException("Access Denied: Only doctors can delete medical records.");
+        }
+        MedicalRecord target = medicalRecords.stream()
+                .filter(r -> r.getRecordId().equals(recordId))
+                .findFirst()
+                .orElseThrow(() -> new NoSuchElementException("Medical record not found."));
+        if (!target.getDoctorId().equals(currentUser.getId())) {
+            throw new SecurityException("Doctors can only delete medical records they created during their consultations.");
+        }
+        medicalRecords.remove(target);
         storage.saveMedicalRecords(medicalRecords);
     }
 
@@ -706,6 +739,13 @@ public class HospitalService {
     }
 
     // --- Helpers ---
+    // Department display name for every role; no admin guard needed.
+    public String getDepartmentName(String departmentId) {
+        if (departmentId == null || departmentId.trim().isEmpty()) return "Unassigned";
+        for (Department d : departments) if (d.getId().equals(departmentId)) return d.getName();
+        return "Unknown department";
+    }
+
     public Optional<User> findUserById(String id) {
         return users.stream().filter(u -> u.getId().equals(id)).findFirst();
     }
@@ -737,6 +777,14 @@ public class HospitalService {
         if (!findUserById(doctorId).filter(u -> u instanceof Doctor).isPresent()) {
             throw new NoSuchElementException("Selected doctor is invalid.");
         }
+    }
+
+    // True when a slot with this doctor/date/time is already published.
+    private boolean isSlotTaken(LocalDate date, LocalTime time, String doctorId) {
+        for (AvailabilitySlot s : availability) {
+            if (s.getDoctorId().equals(doctorId) && s.getDate().equals(date) && s.getTime().equals(time)) return true;
+        }
+        return false;
     }
 
     private boolean isInThePast(AvailabilitySlot slot) {

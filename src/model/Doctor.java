@@ -37,6 +37,6 @@ public class Doctor extends User {
 
     @Override
     public String toString() {
-        return "Dr. " + getFullName() + " [" + getId() + "] - Dept: " + (departmentId.isEmpty() ? "Unassigned" : departmentId);
+        return "Dr. " + getFullName() + " [" + getId() + "]";
     }
 }
