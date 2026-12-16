@@ -758,11 +758,13 @@ public class MainDashboardFrame extends JFrame {
             @Override
             public boolean isCellEditable(int r, int c) { return false; }
         };
-        panel.add(new JScrollPane(new JTable(doctorReportModel)), BorderLayout.CENTER);
+        JTable docReportTable = new JTable(doctorReportModel);
+        clearSelectionOnEmptyClick(docReportTable);
+        panel.add(new JScrollPane(docReportTable), BorderLayout.CENTER);
 
         JPanel bar = new JPanel(new FlowLayout(FlowLayout.LEFT));
-        DateField dtFrom = DateField.optional(LocalDate.now().minusDays(30));
-        DateField dtTo = DateField.optional(LocalDate.now().plusDays(30));
+        DateField dtFrom = new DateField(LocalDate.now().minusDays(30));
+        DateField dtTo = new DateField(LocalDate.now().plusDays(30));
         JButton btnGenerate = new JButton("Generate");
         btnGenerate.addActionListener(e -> runSafe(() -> {
             LocalDate from = dtFrom.getDate();
@@ -793,8 +795,8 @@ public class MainDashboardFrame extends JFrame {
     // Admin read-only appointment list with date range / doctor / status filters
     private JPanel buildAdminAppointmentFilter() {
         JPanel bar = new JPanel(new FlowLayout(FlowLayout.LEFT));
-        DateField dtFrom = DateField.optional(null);
-        DateField dtTo = DateField.optional(null);
+        DateField dtFrom = new DateField(LocalDate.now().minusDays(30));
+        DateField dtTo = new DateField(LocalDate.now());
         cmbAdminApptDoctor = new JComboBox<>();
         JComboBox<String> cmbStatus = new JComboBox<>(new String[]{"ALL", "SCHEDULED", "COMPLETED", "CANCELED", "NO_SHOW"});
         JButton btnRefresh = new JButton("Refresh");
@@ -1090,7 +1092,7 @@ public class MainDashboardFrame extends JFrame {
 
     // 4) Reporting Module
     private JPanel buildReportsPanel() {
-        JPanel panel = new JPanel(new GridLayout(3, 1, 6, 6));
+        JPanel panel = new JPanel(new GridLayout(2, 1, 6, 6));
 
         // Appointment Reports
         JPanel apptRepPanel = new JPanel(new BorderLayout(4, 4));
@@ -1098,11 +1100,13 @@ public class MainDashboardFrame extends JFrame {
         reportApptModel = new DefaultTableModel(
                 new Object[]{"Appt ID", "Patient", "Doctor", "Start Time", "Status"}, 0
         );
-        apptRepPanel.add(new JScrollPane(new JTable(reportApptModel)), BorderLayout.CENTER);
+        JTable apptReportTable = new JTable(reportApptModel);
+        clearSelectionOnEmptyClick(apptReportTable);
+        apptRepPanel.add(new JScrollPane(apptReportTable), BorderLayout.CENTER);
 
         JPanel filterBar = new JPanel(new FlowLayout(FlowLayout.LEFT));
-        dtReportFrom = DateField.optional(null);
-        dtReportTo = DateField.optional(null);
+        dtReportFrom = new DateField(LocalDate.now().minusDays(30));
+        dtReportTo = new DateField(LocalDate.now());
         cmbReportDoctor = new JComboBox<>();
         cmbReportStatus = new JComboBox<>(new String[]{"ALL", "SCHEDULED", "COMPLETED", "CANCELED", "NO_SHOW"});
         JButton btnGenApptReport = new JButton("Generate Report");
@@ -1136,29 +1140,15 @@ public class MainDashboardFrame extends JFrame {
         filterBar.add(btnGenApptReport);
         apptRepPanel.add(filterBar, BorderLayout.SOUTH);
 
-        // Patient Reports
-        JPanel patRepPanel = new JPanel(new BorderLayout(4, 4));
-        patRepPanel.setBorder(BorderFactory.createTitledBorder("Patient Reports (View & Search)"));
-        reportPatientModel = new DefaultTableModel(new Object[]{"Patient ID", "Full Name", "Phone", "Age"}, 0);
-        patRepPanel.add(new JScrollPane(new JTable(reportPatientModel)), BorderLayout.CENTER);
-
-        JPanel patFilter = new JPanel(new FlowLayout(FlowLayout.LEFT));
-        txtReportPatientSearch = new JTextField(16);
-        JButton btnPatSearch = new JButton("Search Patients");
-        btnPatSearch.addActionListener(e -> refreshPatientReport());
-        patFilter.add(new JLabel("Search:"));
-        patFilter.add(txtReportPatientSearch);
-        patFilter.add(btnPatSearch);
-        patRepPanel.add(patFilter, BorderLayout.SOUTH);
-
         // Doctor Reports
         JPanel docRepPanel = new JPanel(new BorderLayout(4, 4));
         docRepPanel.setBorder(BorderFactory.createTitledBorder("Doctor Reports (Appointments Assigned per Doctor)"));
         reportDoctorModel = new DefaultTableModel(new Object[]{"Doctor ID", "Doctor Name", "Assigned Appointments"}, 0);
-        docRepPanel.add(new JScrollPane(new JTable(reportDoctorModel)), BorderLayout.CENTER);
+        JTable docSummaryTable = new JTable(reportDoctorModel);
+        clearSelectionOnEmptyClick(docSummaryTable);
+        docRepPanel.add(new JScrollPane(docSummaryTable), BorderLayout.CENTER);
 
         panel.add(apptRepPanel);
-        panel.add(patRepPanel);
         panel.add(docRepPanel);
         return panel;
     }
@@ -1377,7 +1367,9 @@ public class MainDashboardFrame extends JFrame {
             String extra = "";
             if (u instanceof Doctor) {
                 Doctor d = (Doctor) u;
-                extra = "Dept: " + service.getDepartmentName(d.getDepartmentId()) + " | " + d.getSpecialization();
+                String deptName = service.getDepartmentName(d.getDepartmentId());
+                String spec = d.getSpecialization();
+                extra = "Dept: " + deptName + (spec != null && !spec.isEmpty() && !spec.equalsIgnoreCase(deptName) ? " | " + spec : "");
             } else if (u instanceof Patient) {
                 Patient p = (Patient) u;
                 extra = "Age: " + p.getAge();

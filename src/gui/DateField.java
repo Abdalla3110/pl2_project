@@ -8,21 +8,15 @@ import java.util.List;
 
 /**
  * Read-only date input with a calendar popup. Nothing can be typed, so no
- * format errors are possible. Use DateField.optional(...) where an empty
- * ("Any") value means "no limit".
+ * format errors are possible. Pick a day from the calendar to set the value.
  */
 public class DateField extends JPanel {
     private final JTextField text;   // read-only, shows yyyy-MM-dd
     private final JButton btnPick;   // opens the calendar
-    private final JCheckBox any;     // null when the date is required
     private final List<Runnable> listeners = new ArrayList<>();
     private LocalDate value;
 
-    public DateField(LocalDate initial) { this(initial, false); }
-
-    public static DateField optional(LocalDate initial) { return new DateField(initial, true); }
-
-    private DateField(LocalDate initial, boolean withAny) {
+    public DateField(LocalDate initial) {
         super(new FlowLayout(FlowLayout.LEFT, 2, 0));
         value = initial == null ? LocalDate.now() : initial;
 
@@ -38,30 +32,14 @@ public class DateField extends JPanel {
 
         add(text);
         add(btnPick);
-
-        any = withAny ? new JCheckBox("Any") : null;
-        if (any != null) {
-            any.setSelected(true);
-            text.setText("");
-            btnPick.setEnabled(false);
-            any.addActionListener(e -> {
-                btnPick.setEnabled(!any.isSelected());
-                text.setText(any.isSelected() ? "" : value.toString());
-            });
-            add(any);
-        }
     }
 
     public LocalDate getDate() {
-        return (any != null && any.isSelected()) ? null : value;
+        return value;
     }
 
     public void setDate(LocalDate date) {
         value = date == null ? LocalDate.now() : date;
-        if (any != null) {
-            any.setSelected(false);
-            btnPick.setEnabled(true);
-        }
         text.setText(value.toString());
         for (Runnable r : listeners) r.run();
     }
