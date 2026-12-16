@@ -50,12 +50,21 @@ public class AppointmentAuthorizationSmokeTest {
         LocalTime t1 = base.toLocalTime();
 
         // Both doctors publish the same slot so patient-overlap can be tested.
-        service.login("dr.ali", "1234");
-        service.addAvailabilitySlot(date, t1);
-        service.logout();
-        service.login("dr.mona", "1234");
-        service.addAvailabilitySlot(date, t1);
-        service.logout();
+        // test-run/data persists between runs, so step back until both accept it.
+        LocalDateTime cand = base;
+        while (true) {
+            boolean aliOk = false, monaOk = false;
+            service.login("dr.ali", "1234");
+            try { service.addAvailabilitySlot(cand.toLocalDate(), cand.toLocalTime()); aliOk = true; } catch (Exception ignored) { }
+            service.logout();
+            service.login("dr.mona", "1234");
+            try { service.addAvailabilitySlot(cand.toLocalDate(), cand.toLocalTime()); monaOk = true; } catch (Exception ignored) { }
+            service.logout();
+            if (aliOk && monaOk) break;
+            cand = cand.minusMinutes(30);
+        }
+        date = cand.toLocalDate();
+        t1 = cand.toLocalTime();
 
         service.login("dr.ali", "1234");
         expect(SecurityException.class, "doctor booking",

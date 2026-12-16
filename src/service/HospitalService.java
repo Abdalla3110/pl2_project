@@ -578,6 +578,48 @@ public class HospitalService {
         storage.saveAvailability(availability);
     }
 
+    public void updateAvailabilitySlot(String slotId, LocalDate date, LocalTime time) {
+        if (currentUser == null || currentUser.getRole() != Role.DOCTOR) {
+            throw new SecurityException("Only the doctor can manage his own availability.");
+        }
+        AvailabilitySlot target = availability.stream()
+                .filter(s -> s.getId().equals(slotId))
+                .findFirst()
+                .orElseThrow(() -> new NoSuchElementException("Availability slot not found."));
+        if (!target.getDoctorId().equals(currentUser.getId())) {
+            throw new SecurityException("You can only change your own slots.");
+        }
+        if (date == null || time == null) {
+            throw new IllegalArgumentException("Slot date and time are required.");
+        }
+        if (!isInsideCurrentWeek(date)) {
+            throw new IllegalArgumentException("Slots can only be moved inside the current week.");
+        }
+        if (!LocalDateTime.of(date, time).isAfter(LocalDateTime.now())) {
+            throw new IllegalArgumentException("Slot time must be in the future.");
+        }
+        if (time.getMinute() % AvailabilitySlot.SLOT_MINUTES != 0 || time.getSecond() != 0 || time.getNano() != 0) {
+            throw new IllegalArgumentException("Slots must start on the " + AvailabilitySlot.SLOT_MINUTES + " minute grid, for example 10:00 or 10:30.");
+        }
+        if (time.isBefore(AvailabilitySlot.DAY_START)
+                || time.plusMinutes(AvailabilitySlot.SLOT_MINUTES).isAfter(AvailabilitySlot.DAY_END)) {
+            throw new IllegalArgumentException("Slots must be inside " + AvailabilitySlot.DAY_START + " and " + AvailabilitySlot.DAY_END + ".");
+        }
+        if (isSlotOccupied(target, null)) {
+            throw new IllegalStateException("This slot has a booked appointment. Cancel or delete the appointment first.");
+        }
+        for (AvailabilitySlot s : availability) {
+            if (!s.getId().equals(target.getId())
+                    && s.getDoctorId().equals(currentUser.getId())
+                    && s.getDate().equals(date) && s.getTime().equals(time)) {
+                throw new IllegalArgumentException("You have already published that slot.");
+            }
+        }
+        availability.remove(target);
+        availability.add(new AvailabilitySlot(target.getId(), currentUser.getId(), date, time, AvailabilitySlot.SLOT_MINUTES));
+        storage.saveAvailability(availability);
+    }
+
     public List<AvailabilitySlot> getMyAvailability() {
         if (currentUser == null || currentUser.getRole() != Role.DOCTOR) {
             throw new SecurityException("Only the doctor can manage his own availability.");

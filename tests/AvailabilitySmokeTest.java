@@ -189,6 +189,78 @@ public class AvailabilitySmokeTest {
         check(reloaded2.getMyAvailability().stream().noneMatch(s -> s.getId().equals(mine.getId())),
                 "removed slot came back after reload");
 
-        System.out.println("PASS: Weekly doctor availability publish/remove, role guards, booking against published slots.");
+        // --- C5: updateAvailabilitySlot ---
+        // Publish a fresh slot, then move it to another free grid time; id survives reload.
+        LocalDateTime probe = latestFutureTime();
+        while (true) {
+            final LocalTime probeTime = probe.toLocalTime();
+            final LocalDate probeDate = probe.toLocalDate();
+            boolean probeTaken = service.getOpenSlots(probeDate, null).stream()
+                    .anyMatch(s -> s.getTime().equals(probeTime));
+            if (!probeTaken) break;
+            probe = probe.plusMinutes(AvailabilitySlot.SLOT_MINUTES);
+            if (probe.toLocalTime().plusMinutes(AvailabilitySlot.SLOT_MINUTES).isAfter(AvailabilitySlot.DAY_END)) {
+                probe = LocalDateTime.of(probe.toLocalDate().plusDays(1), AvailabilitySlot.DAY_START);
+            }
+        }
+        final LocalDate moveDate = probe.toLocalDate();
+        final LocalTime moveTime = probe.toLocalTime();
+        service.addAvailabilitySlot(moveDate, moveTime);
+        AvailabilitySlot published = service.getMyAvailability().stream()
+                .filter(s -> s.getDate().equals(moveDate) && s.getTime().equals(moveTime))
+                .findFirst().orElseThrow(() -> new AssertionError("published slot missing"));
+        String moveId = published.getId();
+
+        // Off-grid, past, out-of-week and duplicate moves are refused.
+        LocalTime offGridTry = moveTime.plusMinutes(15);
+        if (offGridTry.plusMinutes(AvailabilitySlot.SLOT_MINUTES).isAfter(AvailabilitySlot.DAY_END)) offGridTry = moveTime.minusMinutes(15);
+        final LocalTime offGrid = offGridTry;
+        expect(IllegalArgumentException.class, "off-grid move",
+                () -> service.updateAvailabilitySlot(moveId, moveDate, offGrid));
+        expect(IllegalArgumentException.class, "past move",
+                () -> service.updateAvailabilitySlot(moveId, LocalDate.now().minusDays(1), LocalTime.of(10, 0)));
+        LocalDate outWeek = weekEnd().plusDays(1);
+        expect(IllegalArgumentException.class, "out-of-week move",
+                () -> service.updateAvailabilitySlot(moveId, outWeek, LocalTime.of(10, 0)));
+        // Duplicate of another of his own slots.
+        AvailabilitySlot other = service.getMyAvailability().stream()
+                .filter(s -> !s.getId().equals(moveId)).findFirst()
+                .orElseThrow(() -> new AssertionError("no second slot to duplicate"));
+        expect(IllegalArgumentException.class, "duplicate move",
+                () -> service.updateAvailabilitySlot(moveId, other.getDate(), other.getTime()));
+
+        // Successful move keeps the id and survives reload.
+        LocalTime newTime = moveTime.plusMinutes(AvailabilitySlot.SLOT_MINUTES);
+        if (newTime.plusMinutes(AvailabilitySlot.SLOT_MINUTES).isAfter(AvailabilitySlot.DAY_END)) {
+            newTime = moveTime.minusMinutes(AvailabilitySlot.SLOT_MINUTES);
+        }
+        service.updateAvailabilitySlot(moveId, moveDate, newTime);
+        HospitalService reloaded3 = new HospitalService();
+        reloaded3.login("dr.ali", "1234");
+        AvailabilitySlot moved = reloaded3.getMyAvailability().stream()
+                .filter(s -> s.getId().equals(moveId)).findFirst()
+                .orElseThrow(() -> new AssertionError("moved slot missing after reload"));
+        check(moved.getTime().equals(newTime) && moved.getDate().equals(moveDate),
+                "moved slot has wrong date/time after reload");
+        check(reloaded3.getMyAvailability().stream().noneMatch(s -> s.getTime().equals(moveTime) && s.getDate().equals(moveDate)),
+                "old slot time still present after move");
+
+        // Another doctor's slot and a patient call are refused.
+        String otherDocSlot = reloaded3.getMyAvailability().stream()
+                .filter(s -> !s.getDoctorId().equals("DOC-1")).map(AvailabilitySlot::getId).findFirst().orElse(null);
+        service.logout();
+        service.login("dr.mona", "1234");
+        String aliSlotId = moved.getId();
+        expect(SecurityException.class, "move another doctor's slot",
+                () -> service.updateAvailabilitySlot(aliSlotId, moveDate, moveTime));
+        service.logout();
+        service.login("pat1", "1234");
+        expect(SecurityException.class, "patient move slot",
+                () -> service.updateAvailabilitySlot(aliSlotId, moveDate, moveTime));
+        service.logout();
+        service.login("dr.ali", "1234");
+        service.removeAvailabilitySlot(aliSlotId);
+
+        System.out.println("PASS: Weekly doctor availability publish/remove/update, role guards, booking against published slots.");
     }
 }
