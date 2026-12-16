@@ -145,8 +145,9 @@ public class MainDashboardFrame extends JFrame {
             public boolean isCellEditable(int r, int c) { return false; }
         };
         JTable usersTable = new JTable(usersModel);
-        clearSelectionOnEmptyClick(usersTable);
-        userBox.add(new JScrollPane(usersTable), BorderLayout.CENTER);
+        JScrollPane usersScroll = new JScrollPane(usersTable);
+        clearSelectionOnEmptyClick(usersScroll);
+        userBox.add(usersScroll, BorderLayout.CENTER);
 
         JPanel userActions = new JPanel(new FlowLayout(FlowLayout.LEFT));
         JTextField txtSearchUser = new JTextField(14);
@@ -197,8 +198,9 @@ public class MainDashboardFrame extends JFrame {
             public boolean isCellEditable(int r, int c) { return false; }
         };
         JTable deptTable = new JTable(deptModel);
-        clearSelectionOnEmptyClick(deptTable);
-        deptBox.add(new JScrollPane(deptTable), BorderLayout.CENTER);
+        JScrollPane deptScroll = new JScrollPane(deptTable);
+        clearSelectionOnEmptyClick(deptScroll);
+        deptBox.add(deptScroll, BorderLayout.CENTER);
 
         JPanel deptControls = new JPanel(new FlowLayout(FlowLayout.LEFT));
         JTextField txtDeptId = new JTextField(7);
@@ -328,9 +330,9 @@ public class MainDashboardFrame extends JFrame {
         };
         apptTable = new JTable(apptModel);
         apptTable.setRowHeight(Math.max(18, apptTable.getRowHeight()));
-        clearSelectionOnEmptyClick(apptTable);
         JScrollPane apptScroll = new JScrollPane(apptTable);
         apptScroll.setMinimumSize(new Dimension(200, apptTable.getRowHeight() * 6 + 30));
+        clearSelectionOnEmptyClick(apptScroll);
         panel.add(apptScroll, BorderLayout.CENTER);
 
         if (currentUser.isPatient()) {
@@ -759,8 +761,9 @@ public class MainDashboardFrame extends JFrame {
             public boolean isCellEditable(int r, int c) { return false; }
         };
         JTable docReportTable = new JTable(doctorReportModel);
-        clearSelectionOnEmptyClick(docReportTable);
-        panel.add(new JScrollPane(docReportTable), BorderLayout.CENTER);
+        JScrollPane docReportScroll = new JScrollPane(docReportTable);
+        clearSelectionOnEmptyClick(docReportScroll);
+        panel.add(docReportScroll, BorderLayout.CENTER);
 
         JPanel bar = new JPanel(new FlowLayout(FlowLayout.LEFT));
         DateField dtFrom = new DateField(LocalDate.now().minusDays(30));
@@ -856,7 +859,9 @@ public class MainDashboardFrame extends JFrame {
             public boolean isCellEditable(int r, int c) { return false; }
         };
         availTable = new JTable(availModel);
-        panel.add(new JScrollPane(availTable), BorderLayout.CENTER);
+        JScrollPane availScroll = new JScrollPane(availTable);
+        clearSelectionOnEmptyClick(availScroll);
+        panel.add(availScroll, BorderLayout.CENTER);
 
         JPanel south = new JPanel(new BorderLayout());
         JPanel form = new JPanel(new FlowLayout(FlowLayout.LEFT));
@@ -910,8 +915,6 @@ public class MainDashboardFrame extends JFrame {
             }
         });
 
-        clearSelectionOnEmptyClick(availTable);
-
         btnUpdateSlot.addActionListener(e -> {
             int row = availTable.getSelectedRow();
             if (row < 0) return;
@@ -960,9 +963,9 @@ public class MainDashboardFrame extends JFrame {
         };
         JTable recTable = new JTable(recordModel);
         recTable.setRowHeight(Math.max(18, recTable.getRowHeight()));
-        clearSelectionOnEmptyClick(recTable);
         JScrollPane recordsScroll = new JScrollPane(recTable);
         recordsScroll.setMinimumSize(new Dimension(200, recTable.getRowHeight() * 5 + 30));
+        clearSelectionOnEmptyClick(recordsScroll);
 
         // Patient and admin get a plain read-only table; only the doctor gets the form.
         if (!currentUser.canCreateOrEditMedicalRecords()) {
@@ -1074,15 +1077,19 @@ public class MainDashboardFrame extends JFrame {
     private JButton btnRecDelete;
 
     // Clicking empty space below the last row clears the selection so stale
-    // rows stop driving forms and buttons.
-    private static void clearSelectionOnEmptyClick(JTable table) {
-        table.addMouseListener(new MouseAdapter() {
+    // rows stop driving forms and buttons. The listener sits on both the table
+    // and its viewport, because clicks under the last row land on the viewport.
+    private static void clearSelectionOnEmptyClick(JScrollPane scroll) {
+        JTable table = (JTable) scroll.getViewport().getView();
+        MouseAdapter clear = new MouseAdapter() {
             @Override public void mousePressed(MouseEvent e) {
-                if (table.rowAtPoint(e.getPoint()) < 0) {
+                if (table.rowAtPoint(SwingUtilities.convertPoint(e.getComponent(), e.getPoint(), table)) < 0) {
                     table.clearSelection();
                 }
             }
-        });
+        };
+        table.addMouseListener(clear);
+        scroll.getViewport().addMouseListener(clear);
     }
 
     private void updateRecButtonsState() {
@@ -1101,8 +1108,9 @@ public class MainDashboardFrame extends JFrame {
                 new Object[]{"Appt ID", "Patient", "Doctor", "Start Time", "Status"}, 0
         );
         JTable apptReportTable = new JTable(reportApptModel);
-        clearSelectionOnEmptyClick(apptReportTable);
-        apptRepPanel.add(new JScrollPane(apptReportTable), BorderLayout.CENTER);
+        JScrollPane apptReportScroll = new JScrollPane(apptReportTable);
+        clearSelectionOnEmptyClick(apptReportScroll);
+        apptRepPanel.add(apptReportScroll, BorderLayout.CENTER);
 
         JPanel filterBar = new JPanel(new FlowLayout(FlowLayout.LEFT));
         dtReportFrom = new DateField(LocalDate.now().minusDays(30));
@@ -1145,8 +1153,9 @@ public class MainDashboardFrame extends JFrame {
         docRepPanel.setBorder(BorderFactory.createTitledBorder("Doctor Reports (Appointments Assigned per Doctor)"));
         reportDoctorModel = new DefaultTableModel(new Object[]{"Doctor ID", "Doctor Name", "Assigned Appointments"}, 0);
         JTable docSummaryTable = new JTable(reportDoctorModel);
-        clearSelectionOnEmptyClick(docSummaryTable);
-        docRepPanel.add(new JScrollPane(docSummaryTable), BorderLayout.CENTER);
+        JScrollPane docSummaryScroll = new JScrollPane(docSummaryTable);
+        clearSelectionOnEmptyClick(docSummaryScroll);
+        docRepPanel.add(docSummaryScroll, BorderLayout.CENTER);
 
         panel.add(apptRepPanel);
         panel.add(docRepPanel);
@@ -1367,9 +1376,7 @@ public class MainDashboardFrame extends JFrame {
             String extra = "";
             if (u instanceof Doctor) {
                 Doctor d = (Doctor) u;
-                String deptName = service.getDepartmentName(d.getDepartmentId());
-                String spec = d.getSpecialization();
-                extra = "Dept: " + deptName + (spec != null && !spec.isEmpty() && !spec.equalsIgnoreCase(deptName) ? " | " + spec : "");
+                extra = "Dept: " + service.getDepartmentName(d.getDepartmentId());
             } else if (u instanceof Patient) {
                 Patient p = (Patient) u;
                 extra = "Age: " + p.getAge();
