@@ -188,6 +188,22 @@ public class AppointmentAuthorizationSmokeTest {
         check(reloaded.getVisibleAppointments().stream().noneMatch(a -> a.getId().equals(booked.getId())),
                 "deleted appointment came back after reload");
 
+        // A seeded/leftover COMPLETED visit cannot be closed or cancelled by anyone.
+        // (Only present when the data dir was freshly seeded with the closed demo visit.)
+        reloaded.login("dr.ali", "1234");
+        Appointment seededClosed = reloaded.getVisibleAppointments().stream()
+                .filter(a -> a.getStatus() == AppointmentStatus.COMPLETED).findFirst().orElse(null);
+        if (seededClosed != null) {
+            String closedId = seededClosed.getId();
+            expect(SecurityException.class, "close completed appointment",
+                    () -> reloaded.updateAppointment(closedId, seededClosed.getDoctorId(), seededClosed.getStartTime(),
+                            AppointmentStatus.COMPLETED, ""));
+            reloaded.login("pat2", "1234");
+            expect(IllegalStateException.class, "cancel completed appointment",
+                    () -> reloaded.cancelAppointment(closedId));
+            reloaded.login("dr.ali", "1234");
+        }
+
         System.out.println("PASS: Patient-only booking, slot rules, overlap rules, closing thresholds, cancel window, delete persistence.");
     }
 }

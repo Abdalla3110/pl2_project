@@ -17,6 +17,8 @@ java -cp ..\test-out AvailabilitySmokeTest
 if errorlevel 1 (popd & exit /b 1)
 java -cp ..\test-out PersistenceSmokeTest
 if errorlevel 1 (popd & exit /b 1)
+java -cp ..\test-out MedicalRecordSmokeTest
+if errorlevel 1 (popd & exit /b 1)
 popd
 if not exist test-run-legacy mkdir test-run-legacy
 pushd test-run-legacy

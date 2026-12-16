@@ -201,15 +201,33 @@ public class MainDashboardFrame extends JFrame {
 
         JPanel deptControls = new JPanel(new FlowLayout(FlowLayout.LEFT));
         JTextField txtDeptId = new JTextField(7);
+        txtDeptId.setEditable(false);
         JTextField txtDeptName = new JTextField(12);
         JTextField txtDeptDesc = new JTextField(14);
         JTextField txtDeptSearch = new JTextField(10);
         JButton btnSearchDept = new JButton("Search Dept");
+        JButton btnNewDept = new JButton("New");
         JButton btnAddDept = new JButton("Add Dept");
         JButton btnUpdateDept = new JButton("Update Dept");
         JButton btnDeleteDept = new JButton("Delete Dept");
 
         btnSearchDept.addActionListener(e -> refreshDepartments(txtDeptSearch.getText()));
+
+        deptTable.getSelectionModel().addListSelectionListener(e -> {
+            if (e.getValueIsAdjusting()) return;
+            int row = deptTable.getSelectedRow();
+            if (row < 0) return;
+            txtDeptId.setText(deptModel.getValueAt(row, 0).toString());
+            txtDeptName.setText(deptModel.getValueAt(row, 1).toString());
+            txtDeptDesc.setText(deptModel.getValueAt(row, 2).toString());
+        });
+
+        btnNewDept.addActionListener(e -> {
+            txtDeptId.setText(nextDepartmentId());
+            txtDeptName.setText("");
+            txtDeptDesc.setText("");
+            deptTable.clearSelection();
+        });
 
         btnAddDept.addActionListener(e -> runSafe(() -> {
             service.addDepartment(new Department(txtDeptId.getText().trim(), txtDeptName.getText().trim(), txtDeptDesc.getText().trim()));
@@ -260,9 +278,11 @@ public class MainDashboardFrame extends JFrame {
         deptControls.add(new JLabel("Filter:"));
         deptControls.add(txtDeptSearch);
         deptControls.add(btnSearchDept);
+        deptControls.add(btnNewDept);
 
         JPanel assignPanel = new JPanel(new FlowLayout(FlowLayout.LEFT));
         cmbAssignDoctor = new JComboBox<>();
+        applyDoctorRenderer(cmbAssignDoctor);
         cmbAssignDept = new JComboBox<>();
         JButton btnAssign = new JButton("Assign Doctor to Department");
         btnAssign.addActionListener(e -> runSafe(() -> {
@@ -301,7 +321,10 @@ public class MainDashboardFrame extends JFrame {
             public boolean isCellEditable(int r, int c) { return false; }
         };
         apptTable = new JTable(apptModel);
-        panel.add(new JScrollPane(apptTable), BorderLayout.CENTER);
+        apptTable.setRowHeight(Math.max(18, apptTable.getRowHeight()));
+        JScrollPane apptScroll = new JScrollPane(apptTable);
+        apptScroll.setMinimumSize(new Dimension(200, apptTable.getRowHeight() * 6 + 30));
+        panel.add(apptScroll, BorderLayout.CENTER);
 
         if (currentUser.isPatient()) {
             JPanel south = new JPanel(new BorderLayout());
@@ -337,6 +360,7 @@ public class MainDashboardFrame extends JFrame {
         cmbApptPatient.setEnabled(false);
         cmbApptDoctor = new JComboBox<>();
         cmbApptDoctor.setName("apptDoctorCombo");
+        applyDoctorRenderer(cmbApptDoctor);
         txtApptDate = new JTextField(LocalDate.now().toString());
         cmbApptTime = new JComboBox<>();
         cmbApptTime.setName("apptTimeCombo");
@@ -623,6 +647,20 @@ public class MainDashboardFrame extends JFrame {
         }
     }
 
+    private void applyDoctorRenderer(JComboBox<Doctor> combo) {
+        combo.setRenderer(new DefaultListCellRenderer() {
+            @Override public Component getListCellRendererComponent(JList<?> list, Object value, int index,
+                    boolean isSelected, boolean cellHasFocus) {
+                super.getListCellRendererComponent(list, value, index, isSelected, cellHasFocus);
+                if (value instanceof Doctor) {
+                    Doctor d = (Doctor) value;
+                    setText("Dr. " + d.getFullName() + " - " + service.getDepartmentName(d.getDepartmentId()));
+                }
+                return this;
+            }
+        });
+    }
+
     private static <T> void selectComboItem(JComboBox<T> combo, Object value) {
         for (int i = 0; i < combo.getItemCount(); i++) {
             if (value != null && value.equals(combo.getItemAt(i))) {
@@ -728,12 +766,23 @@ public class MainDashboardFrame extends JFrame {
         panel.add(new JScrollPane(new JTable(doctorReportModel)), BorderLayout.CENTER);
 
         JPanel bar = new JPanel(new FlowLayout(FlowLayout.LEFT));
-        JTextField txtFrom = new JTextField(10);
-        JTextField txtTo = new JTextField(10);
+        JComboBox<String> cmbFrom = new JComboBox<>();
+        JComboBox<String> cmbTo = new JComboBox<>();
+        for (int i = -30; i <= 30; i++) {
+            String d = LocalDate.now().plusDays(i).toString();
+            cmbFrom.addItem(d);
+            cmbTo.addItem(d);
+        }
+        cmbFrom.insertItemAt("Any", 0);
+        cmbTo.insertItemAt("Any", 0);
+        cmbFrom.setSelectedItem("Any");
+        cmbTo.setSelectedItem("Any");
         JButton btnGenerate = new JButton("Generate");
         btnGenerate.addActionListener(e -> runSafe(() -> {
-            LocalDate from = txtFrom.getText().trim().isEmpty() ? null : LocalDate.parse(txtFrom.getText().trim());
-            LocalDate to = txtTo.getText().trim().isEmpty() ? null : LocalDate.parse(txtTo.getText().trim());
+            String fromStr = (String) cmbFrom.getSelectedItem();
+            String toStr = (String) cmbTo.getSelectedItem();
+            LocalDate from = "Any".equals(fromStr) ? null : LocalDate.parse(fromStr);
+            LocalDate to = "Any".equals(toStr) ? null : LocalDate.parse(toStr);
             doctorReportModel.setRowCount(0);
             for (Appointment a : service.generateDoctorOwnReport(from, to)) {
                 doctorReportModel.addRow(new Object[]{
@@ -747,12 +796,13 @@ public class MainDashboardFrame extends JFrame {
                 });
             }
         }));
-        bar.add(new JLabel("From (yyyy-MM-dd):"));
-        bar.add(txtFrom);
-        bar.add(new JLabel("To (yyyy-MM-dd):"));
-        bar.add(txtTo);
+        bar.add(new JLabel("From:"));
+        bar.add(cmbFrom);
+        bar.add(new JLabel("To:"));
+        bar.add(cmbTo);
         bar.add(btnGenerate);
         panel.add(bar, BorderLayout.SOUTH);
+        panel.setPreferredSize(new Dimension(0, 220));
         return panel;
     }
 
@@ -881,10 +931,18 @@ public class MainDashboardFrame extends JFrame {
             public boolean isCellEditable(int r, int c) { return false; }
         };
         JTable recTable = new JTable(recordModel);
-        panel.add(new JScrollPane(recTable), BorderLayout.CENTER);
+        recTable.setRowHeight(Math.max(18, recTable.getRowHeight()));
+        JScrollPane recordsScroll = new JScrollPane(recTable);
+        recordsScroll.setMinimumSize(new Dimension(200, recTable.getRowHeight() * 5 + 30));
+
+        // Patient and admin get a plain read-only table; only the doctor gets the form.
+        if (!currentUser.canCreateOrEditMedicalRecords()) {
+            panel.add(recordsScroll, BorderLayout.CENTER);
+            return panel;
+        }
 
         JPanel form = new JPanel(new GridLayout(2, 4, 6, 6));
-        form.setBorder(BorderFactory.createTitledBorder("Create / Update Medical Record (Doctors Only)"));
+        form.setBorder(BorderFactory.createTitledBorder("Create / Update Medical Record"));
 
         cmbRecPatient = new JComboBox<>();
         txtRecDate = new JTextField(LocalDate.now().toString());
@@ -900,9 +958,28 @@ public class MainDashboardFrame extends JFrame {
         form.add(new JLabel("Diagnosis:"));
         form.add(txtRecDiagnosis);
 
+        recTable.getSelectionModel().addListSelectionListener(e -> {
+            if (e.getValueIsAdjusting()) return;
+            int row = recTable.getSelectedRow();
+            recRowSelected = row >= 0;
+            if (row < 0) { updateRecButtonsState(); return; }
+            String patientName = recordModel.getValueAt(row, 1).toString();
+            for (int i = 0; i < cmbRecPatient.getItemCount(); i++) {
+                Patient p = cmbRecPatient.getItemAt(i);
+                if (p != null && p.getFullName().equals(patientName)) { cmbRecPatient.setSelectedIndex(i); break; }
+            }
+            txtRecDate.setText(recordModel.getValueAt(row, 3).toString());
+            txtRecSymptoms.setText(recordModel.getValueAt(row, 4).toString());
+            txtRecDiagnosis.setText(recordModel.getValueAt(row, 5).toString());
+            updateRecButtonsState();
+        });
+
         JPanel btns = new JPanel(new FlowLayout(FlowLayout.LEFT));
         JButton btnCreate = new JButton("Create Medical Record");
-        JButton btnUpdate = new JButton("Update Selected Record");
+        btnRecUpdate = new JButton("Update Selected Record");
+        btnRecDelete = new JButton("Delete Selected Record");
+        btnRecUpdate.setEnabled(false);
+        btnRecDelete.setEnabled(false);
 
         btnCreate.addActionListener(e -> runSafe(() -> {
             Patient p = (Patient) cmbRecPatient.getSelectedItem();
@@ -912,7 +989,7 @@ public class MainDashboardFrame extends JFrame {
             showInfo("Medical record created.");
         }));
 
-        btnUpdate.addActionListener(e -> {
+        btnRecUpdate.addActionListener(e -> {
             int row = recTable.getSelectedRow();
             if (row < 0) {
                 showError("Please select a medical record to update.");
@@ -927,20 +1004,43 @@ public class MainDashboardFrame extends JFrame {
             });
         });
 
-        if (!currentUser.canCreateOrEditMedicalRecords()) {
-            btnCreate.setEnabled(false);
-            btnUpdate.setEnabled(false);
-        }
+        btnRecDelete.addActionListener(e -> {
+            int row = recTable.getSelectedRow();
+            if (row < 0) return;
+            String recId = recordModel.getValueAt(row, 0).toString();
+            int answer = JOptionPane.showConfirmDialog(this,
+                    "Delete the selected medical record? This cannot be undone.",
+                    "Delete Medical Record", JOptionPane.YES_NO_OPTION);
+            if (answer != JOptionPane.YES_OPTION) return;
+            runSafe(() -> {
+                service.deleteMedicalRecord(recId);
+                refreshAllData();
+                txtRecDate.setText(LocalDate.now().toString());
+                txtRecSymptoms.setText("");
+                txtRecDiagnosis.setText("");
+                btnRecUpdate.setEnabled(false);
+                btnRecDelete.setEnabled(false);
+                showInfo("Medical record deleted.");
+            });
+        });
 
         btns.add(btnCreate);
-        btns.add(btnUpdate);
+        btns.add(btnRecUpdate);
+        btns.add(btnRecDelete);
 
-        JPanel south = new JPanel(new BorderLayout());
-        south.add(form, BorderLayout.CENTER);
-        south.add(btns, BorderLayout.SOUTH);
-        panel.add(south, BorderLayout.SOUTH);
-
+        panel.add(form, BorderLayout.NORTH);
+        panel.add(recordsScroll, BorderLayout.CENTER);
+        panel.add(btns, BorderLayout.SOUTH);
         return panel;
+    }
+
+    private boolean recRowSelected = false;
+    private JButton btnRecUpdate;
+    private JButton btnRecDelete;
+
+    private void updateRecButtonsState() {
+        if (btnRecUpdate != null) btnRecUpdate.setEnabled(recRowSelected);
+        if (btnRecDelete != null) btnRecDelete.setEnabled(recRowSelected);
     }
 
     // 4) Reporting Module
@@ -994,7 +1094,7 @@ public class MainDashboardFrame extends JFrame {
         // Patient Reports
         JPanel patRepPanel = new JPanel(new BorderLayout(4, 4));
         patRepPanel.setBorder(BorderFactory.createTitledBorder("Patient Reports (View & Search)"));
-        reportPatientModel = new DefaultTableModel(new Object[]{"Patient ID", "Full Name", "Phone", "Age", "Blood Type"}, 0);
+        reportPatientModel = new DefaultTableModel(new Object[]{"Patient ID", "Full Name", "Phone", "Age"}, 0);
         patRepPanel.add(new JScrollPane(new JTable(reportPatientModel)), BorderLayout.CENTER);
 
         JPanel patFilter = new JPanel(new FlowLayout(FlowLayout.LEFT));
@@ -1070,6 +1170,7 @@ public class MainDashboardFrame extends JFrame {
         dialog.setLayout(new GridLayout(10, 2, 6, 6));
 
         JTextField txtId = new JTextField("USR-" + (service.getAllUsers().size() + 1));
+        txtId.setEditable(false);
         JComboBox<Role> cmbRole = new JComboBox<>(new Role[]{Role.PATIENT, Role.DOCTOR});
         JTextField txtUser = new JTextField();
         JTextField txtPass = new JTextField("1234");
@@ -1087,9 +1188,17 @@ public class MainDashboardFrame extends JFrame {
         dialog.add(new JLabel("Full Name:")); dialog.add(txtName);
         dialog.add(new JLabel("Phone:")); dialog.add(txtPhone);
         dialog.add(new JLabel("Email:")); dialog.add(txtEmail);
+        JLabel lblExtra2 = new JLabel("Specialization (doctor only):");
         dialog.add(new JLabel("Age / Department ID:")); dialog.add(txtExtra1);
-        dialog.add(new JLabel("Blood Type / Specialization:")); dialog.add(txtExtra2);
+        dialog.add(lblExtra2); dialog.add(txtExtra2);
         dialog.add(new JLabel("")); dialog.add(btnSave);
+        txtExtra2.setEnabled(false);
+
+        cmbRole.addActionListener(e -> {
+            boolean doctor = cmbRole.getSelectedItem() == Role.DOCTOR;
+            lblExtra2.setText(doctor ? "Specialization:" : "Specialization (doctor only):");
+            txtExtra2.setEnabled(doctor);
+        });
 
         btnSave.addActionListener(e -> runSafe(() -> {
             String id = txtId.getText().trim();
@@ -1141,12 +1250,21 @@ public class MainDashboardFrame extends JFrame {
         JTextField txtExtra2 = new JTextField("");
         JButton btnSave = new JButton("Update");
 
+        // Doctor gets a department select; patient keeps the age field. No blood type anywhere.
+        JComboBox<Department> cmbDept = null;
         if (target instanceof Doctor) {
-            txtExtra1.setText(((Doctor) target).getDepartmentId());
+            cmbDept = new JComboBox<>();
+            cmbDept.addItem(null);
+            for (Department dep : service.getAllDepartments()) cmbDept.addItem(dep);
+            String deptId = ((Doctor) target).getDepartmentId();
+            for (int i = 0; i < cmbDept.getItemCount(); i++) {
+                Department dep = cmbDept.getItemAt(i);
+                if (dep != null && dep.getId().equals(deptId)) { cmbDept.setSelectedIndex(i); break; }
+            }
             txtExtra2.setText(((Doctor) target).getSpecialization());
         } else if (target instanceof Patient) {
             txtExtra1.setText(String.valueOf(((Patient) target).getAge()));
-            txtExtra2.setText(((Patient) target).getBloodType());
+            txtExtra2.setEnabled(false);
         }
 
         dialog.add(new JLabel("Username:")); dialog.add(txtUser);
@@ -1154,13 +1272,22 @@ public class MainDashboardFrame extends JFrame {
         dialog.add(new JLabel("Full Name:")); dialog.add(txtName);
         dialog.add(new JLabel("Phone:")); dialog.add(txtPhone);
         dialog.add(new JLabel("Email:")); dialog.add(txtEmail);
-        dialog.add(new JLabel("Age / Department ID:")); dialog.add(txtExtra1);
-        dialog.add(new JLabel("Blood Type / Specialization:")); dialog.add(txtExtra2);
+        if (cmbDept != null) {
+            dialog.add(new JLabel("Department:")); dialog.add(cmbDept);
+        } else {
+            dialog.add(new JLabel("Age:")); dialog.add(txtExtra1);
+        }
+        JLabel lblExtra2Edit = new JLabel(cmbDept != null ? "Specialization:" : "Specialization (doctor only):");
+        dialog.add(lblExtra2Edit); dialog.add(txtExtra2);
         dialog.add(new JLabel("")); dialog.add(btnSave);
 
+        final JComboBox<Department> deptComboFinal = cmbDept;
         btnSave.addActionListener(e -> runSafe(() -> {
+            String ex1 = deptComboFinal != null
+                    ? (deptComboFinal.getSelectedItem() == null ? "" : ((Department) deptComboFinal.getSelectedItem()).getId())
+                    : txtExtra1.getText();
             service.updateUser(id, txtUser.getText(), txtPass.getText(), txtName.getText(),
-                    txtPhone.getText(), txtEmail.getText(), txtExtra1.getText(), txtExtra2.getText());
+                    txtPhone.getText(), txtEmail.getText(), ex1, txtExtra2.getText());
             refreshAllData();
             dialog.dispose();
             showInfo("User updated successfully.");
@@ -1205,13 +1332,22 @@ public class MainDashboardFrame extends JFrame {
             String extra = "";
             if (u instanceof Doctor) {
                 Doctor d = (Doctor) u;
-                extra = "Dept: " + (d.getDepartmentId().isEmpty() ? "Unassigned" : d.getDepartmentId()) + " | " + d.getSpecialization();
+                extra = "Dept: " + service.getDepartmentName(d.getDepartmentId()) + " | " + d.getSpecialization();
             } else if (u instanceof Patient) {
                 Patient p = (Patient) u;
-                extra = "Age: " + p.getAge() + " | Blood: " + p.getBloodType();
+                extra = "Age: " + p.getAge();
             }
             usersModel.addRow(new Object[]{u.getId(), u.getUsername(), u.getFullName(), u.getRole(), u.getPhone(), u.getEmail(), extra});
         }
+    }
+
+    private String nextDepartmentId() {
+        int max = 0;
+        for (Department d : service.getAllDepartments()) {
+            String[] parts = d.getId().split("-");
+            if (parts.length == 2) try { max = Math.max(max, Integer.parseInt(parts[1])); } catch (NumberFormatException ignored) {}
+        }
+        return "DEP-" + (max + 1);
     }
 
     private void refreshDepartments(String query) {
@@ -1266,7 +1402,7 @@ public class MainDashboardFrame extends JFrame {
         reportPatientModel.setRowCount(0);
         String q = txtReportPatientSearch == null ? "" : txtReportPatientSearch.getText();
         for (Patient p : service.searchPatientReports(q)) {
-            reportPatientModel.addRow(new Object[]{p.getId(), p.getFullName(), p.getPhone(), p.getAge(), p.getBloodType()});
+            reportPatientModel.addRow(new Object[]{p.getId(), p.getFullName(), p.getPhone(), p.getAge()});
         }
     }
 

@@ -34,6 +34,33 @@ public class AvailabilitySmokeTest {
     public static void main(String[] args) throws Exception {
         HospitalService service = new HospitalService();
         service.login("dr.ali", "1234");
+
+        // Seeded data: every slot inside the current week, APT-1 on a published block,
+        // and one seeded COMPLETED visit on a published past block.
+        LocalDate weekStart = LocalDate.now().with(DayOfWeek.MONDAY);
+        for (AvailabilitySlot s : service.getMyAvailability()) {
+            check(!s.getDate().isBefore(weekStart) && !s.getDate().isAfter(weekEnd()),
+                    "seeded slot outside current week: " + s.getDate());
+        }
+        // Seeded data (fresh installs only): APT-1 on a published block and one
+        // COMPLETED visit on a published past block. Skipped when data/ predates the seed.
+        Appointment seededAppt = service.getVisibleAppointments().stream()
+                .filter(a -> a.getId().equals("APT-1")).findFirst().orElse(null);
+        if (seededAppt != null) {
+            check(service.getMyAvailability().stream().anyMatch(s -> s.getStartDateTime().equals(seededAppt.getStartTime())),
+                    "APT-1 is not on a published block");
+        }
+        Appointment seededClosed = service.getVisibleAppointments().stream()
+                .filter(a -> a.getStatus() == AppointmentStatus.COMPLETED
+                        && service.getUserNameById(a.getPatientId()).contains("Nourhan"))
+                .findFirst().orElse(null);
+        if (seededClosed != null) {
+            check(service.getMyAvailability().stream().anyMatch(s -> s.getStartDateTime().equals(seededClosed.getStartTime())),
+                    "seeded COMPLETED visit is not on a published block");
+            check(seededClosed.getStartTime().isBefore(LocalDateTime.now()),
+                    "seeded COMPLETED visit is not in the past");
+        }
+
         // Pick the latest future time this week that dr.ali has not already published.
         LocalDateTime candidate = latestFutureTime();
         boolean taken = true;

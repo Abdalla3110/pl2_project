@@ -15,6 +15,7 @@ javac -encoding UTF-8 -d test-out src/model/*.java src/storage/*.java src/servic
   java -cp ../test-out AppointmentAuthorizationSmokeTest
   java -cp ../test-out AvailabilitySmokeTest
   java -cp ../test-out PersistenceSmokeTest
+  java -cp ../test-out MedicalRecordSmokeTest
 )
 (
   cd test-run-legacy
